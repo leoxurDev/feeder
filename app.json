@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Feeder",
+    "name": "Nourish",
     "slug": "Feeder",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -8,11 +8,17 @@
     "scheme": "feeder",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/images/icon.png",
+      "bundleIdentifier": "dev.leoxur.feeder",
+      "infoPlist": {
+        "NSPhotoLibraryUsageDescription": "Optional access if you choose a baby avatar photo in the future."
+      }
     },
     "android": {
+      "package": "dev.leoxur.feeder",
+      "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#FFFBF5",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
@@ -28,15 +34,100 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
+          "backgroundColor": "#FFFBF5",
+          "dark": {
+            "backgroundColor": "#1A1715"
+          },
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "imageWidth": 168
+        }
+      ],
+      "expo-secure-store",
+      "expo-sqlite",
+      "expo-sharing",
+      [
+        "expo-widgets",
+        {
+          "enableAndroid": true,
+          "widgets": [
+            {
+              "name": "NourishDashboard",
+              "displayName": "Nourish All-in-One",
+              "description": "Next feed, today’s milk, diapers, water & vaccine alerts.",
+              "ios": {
+                "supportedFamilies": ["systemMedium", "systemLarge"]
+              },
+              "android": {
+                "minWidth": 250,
+                "minHeight": 180,
+                "targetCellWidth": 4,
+                "targetCellHeight": 3,
+                "resizeMode": "both"
+              }
+            },
+            {
+              "name": "NourishFeed",
+              "displayName": "Next Feed & Timer",
+              "description": "Countdown to next feed, start side & active timer status.",
+              "ios": {
+                "supportedFamilies": ["systemSmall", "systemMedium"]
+              },
+              "android": {
+                "minWidth": 110,
+                "minHeight": 110,
+                "targetCellWidth": 2,
+                "targetCellHeight": 2,
+                "resizeMode": "both"
+              }
+            },
+            {
+              "name": "NourishDiapers",
+              "displayName": "Diapers & Mom Water",
+              "description": "Today’s wet & dirty diaper count plus water glasses.",
+              "ios": {
+                "supportedFamilies": ["systemSmall", "systemMedium"]
+              },
+              "android": {
+                "minWidth": 110,
+                "minHeight": 110,
+                "targetCellWidth": 2,
+                "targetCellHeight": 2,
+                "resizeMode": "both"
+              }
+            },
+            {
+              "name": "NourishVaccines",
+              "displayName": "Vaccine Due Alerts",
+              "description": "High-priority Indian pediatrician (IAP) vaccine due dates.",
+              "ios": {
+                "supportedFamilies": ["systemSmall", "systemMedium", "systemLarge"]
+              },
+              "android": {
+                "minWidth": 180,
+                "minHeight": 110,
+                "targetCellWidth": 4,
+                "targetCellHeight": 2,
+                "resizeMode": "both"
+              }
+            }
+          ]
         }
       ]
     ],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "cfaf0eb1-1c84-45bd-a94b-e0dfe16c014f"
+      }
+    },
+    "owner": "leoxur"
   }
 }
