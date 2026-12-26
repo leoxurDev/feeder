@@ -506,6 +506,8 @@ export function evaluateVaccineSchedule(
   const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const msPerDay = 1000 * 60 * 60 * 24;
 
+  const babyAgeDays = Math.round((todayMidnight - birthDate.getTime()) / msPerDay);
+
   return INDIAN_VACCINE_SCHEDULE.map((item) => {
     const dueMs = birthDate.getTime() + item.dueDaysFromBirth * msPerDay;
     const endMs = birthDate.getTime() + item.windowEndDays * msPerDay;
@@ -513,10 +515,14 @@ export function evaluateVaccineSchedule(
     const dueDateKey = toLocalYmd(dueDate);
     const daysUntilDue = Math.round((dueMs - todayMidnight) / msPerDay);
     const record = records[item.id];
+    const isHospitalBirthDose = item.stageLabel === 'At Birth';
 
     let status: VaccineStatus;
     if (record) {
       status = 'given';
+    } else if (isHospitalBirthDose && babyAgeDays < 30) {
+      // Calm confirmation state for newborns before parents check hospital discharge notes
+      status = 'due_soon';
     } else if (todayMidnight > endMs + 7 * msPerDay) {
       status = 'overdue';
     } else if (daysUntilDue <= 30) {

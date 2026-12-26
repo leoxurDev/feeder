@@ -1,3 +1,5 @@
+import { getNextPriorityVaccines } from '@/data/indian-vaccines';
+import { getFoodById } from '@/data/meal-plans';
 import type {
   BabyProfile,
   BreastSide,
@@ -5,9 +7,11 @@ import type {
   FeedLog,
   GrowthEntry,
   TriedFoodRecord,
+  VaccineRecord,
+  VolumeUnit,
 } from '@/types/models';
 import {
-  formatDuration,
+  formatVolume,
   getBabyAgeBreakdown,
   getDefaultFeedIntervalMins,
   getStageForAgeMonths,
@@ -296,21 +300,33 @@ export function buildPediatricianSummary(params: {
   diaperLogs: DiaperLog[];
   growthLogs: GrowthEntry[];
   triedFoods: Record<string, TriedFoodRecord>;
+  vaccineRecords?: Record<string, VaccineRecord>;
+  volumeUnit?: VolumeUnit;
   now?: Date;
 }): string {
   const now = params.now ?? new Date();
+  const unit: VolumeUnit = params.volumeUnit ?? 'ml';
   const age = params.profile ? getBabyAgeBreakdown(params.profile.dob, now) : null;
   const stage = getStageForAgeMonths(age?.months ?? 0);
   const series = computeDailySeries(params.feedLogs, params.diaperLogs, 7, now);
+  const cutoff7d = now.getTime() - 7 * 24 * 60 * 60 * 1000;
+  const feeds7d = params.feedLogs.filter((f) => new Date(f.startedAt).getTime() >= cutoff7d);
+  const burpedCount = feeds7d.filter((f) => f.burped).length;
+  const spitUpCount = feeds7d.filter((f) => f.spitUp !== 'none').length;
+
   const activeDays = series.filter((d) => d.feedCount > 0 || d.wetDiapers > 0).length || 1;
   const avgFeeds = (series.reduce((s, d) => s + d.feedCount, 0) / activeDays).toFixed(1);
-  const avgVol = Math.round(series.reduce((s, d) => s + d.volumeMl, 0) / activeDays);
+  const avgVolMl = Math.round(series.reduce((s, d) => s + d.volumeMl, 0) / activeDays);
   const avgNurse = Math.round(series.reduce((s, d) => s + d.nursingMins, 0) / activeDays);
   const avgWet = (series.reduce((s, d) => s + d.wetDiapers, 0) / activeDays).toFixed(1);
   const avgDirty = (series.reduce((s, d) => s + d.dirtyDiapers, 0) / activeDays).toFixed(1);
 
   const latestGrowth = params.growthLogs[params.growthLogs.length - 1];
   const flaggedFoods = Object.values(params.triedFoods).filter((t) => t.reaction !== 'none');
+  const vacSummary =
+    params.profile && params.vaccineRecords
+      ? getNextPriorityVaccines(params.profile.dob, params.vaccineRecords, now)
+      : null;
 
   const lines = [
     `NOURISH — 7-Day Pediatrician Visit Summary`,
@@ -326,16 +342,32 @@ export function buildPediatricianSummary(params: {
     ``,
     `7-Day Averages (across ${activeDays} active day(s)):`,
     `- Feeds / day: ${avgFeeds}`,
-    `- Formula/EBM volume / day: ${avgVol} ml`,
+    `- Formula/EBM volume / day: ${formatVolume(avgVolMl, unit)}`,
     `- Direct nursing / day: ${avgNurse} min`,
+    `- Burped: ${burpedCount}/${feeds7d.length} feeds · Spit-up episodes: ${spitUpCount}`,
     `- Wet diapers / day: ${avgWet}`,
     `- Dirty diapers / day: ${avgDirty}`,
+  ];
+
+  if (vacSummary) {
+    lines.push(
+      ``,
+      `Vaccines: ${vacSummary.completedCount}/${vacSummary.totalCount} doses logged` +
+        (vacSummary.nextMilestoneLabel
+          ? ` · Next: ${vacSummary.nextMilestoneLabel} (${vacSummary.nextMilestoneDateKey ?? '--'})`
+          : '')
+    );
+  }
+
+  lines.push(
     ``,
     `New foods tried: ${Object.keys(params.triedFoods).length}`,
     flaggedFoods.length > 0
-      ? `Foods with noted reactions: ${flaggedFoods.map((f) => `${f.foodId} (${f.reaction})`).join(', ')}`
-      : `Foods with noted reactions: None`,
-  ];
+      ? `Foods with noted reactions: ${flaggedFoods
+          .map((f) => `${getFoodById(f.foodId)?.name ?? f.foodId} (${f.reaction})`)
+          .join(', ')}`
+      : `Foods with noted reactions: None`
+  );
 
   return lines.join('\n');
 }

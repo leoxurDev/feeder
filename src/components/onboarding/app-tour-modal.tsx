@@ -50,7 +50,7 @@ export function AppTourModal({
       animationType="fade"
       statusBarTranslucent
       onRequestClose={onClose}>
-      <View style={styles.backdrop}>
+      <View style={[styles.backdrop, { backgroundColor: theme.scrim }]}>
         <Animated.View
           entering={FadeIn.duration(220)}
           style={[
@@ -161,7 +161,6 @@ export function AppTourModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(26, 20, 16, 0.56)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: Spacing.four,

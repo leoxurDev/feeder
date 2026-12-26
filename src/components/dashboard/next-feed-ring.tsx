@@ -28,10 +28,19 @@ export function NextFeedRing({
   let displayValue = '--';
   let displaySub = 'No feed yet';
   if (minutesSinceLastFeed !== null) {
-    const hrs = Math.floor(minutesSinceLastFeed / 60);
-    const mins = minutesSinceLastFeed % 60;
-    displayValue = hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
-    displaySub = isDue ? 'Check cues' : 'Since feed';
+    const minsLeft = targetIntervalMins - minutesSinceLastFeed;
+    if (minsLeft > 0) {
+      const hrs = Math.floor(minsLeft / 60);
+      const mins = minsLeft % 60;
+      displayValue = hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
+      displaySub = 'Due in';
+    } else {
+      const overdue = Math.abs(minsLeft);
+      const hrs = Math.floor(overdue / 60);
+      const mins = overdue % 60;
+      displayValue = overdue === 0 ? 'Now' : hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
+      displaySub = overdue === 0 ? 'Feed time' : 'Overdue';
+    }
   }
 
   return (
@@ -63,11 +72,11 @@ export function NextFeedRing({
           type="headline"
           style={[
             styles.value,
-            { color: isDue ? theme.egg : theme.text },
+            { color: isDue ? theme.eggText : theme.text },
           ]}>
           {displayValue}
         </ThemedText>
-        <ThemedText type="caption" themeColor="textMuted" numberOfLines={1}>
+        <ThemedText type="caption" themeColor="textSecondary" numberOfLines={1}>
           {displaySub}
         </ThemedText>
       </View>

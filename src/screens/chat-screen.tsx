@@ -13,53 +13,51 @@ import {
   View,
 } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppIcon } from '@/components/app-icon';
 import { FormattedMessage } from '@/components/chat/formatted-message';
+import { buildKitchenPrompt, PantrySheet } from '@/components/pantry/pantry-sheet';
 import { ThemedText } from '@/components/themed-text';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { Chip } from '@/components/ui/chip';
-import { ClearableInput } from '@/components/ui/clearable-input';
+import { CuteBabyAvatar } from '@/components/ui/cute-baby-avatar';
 import { KeyboardScreen } from '@/components/ui/keyboard-screen';
 import { Fonts, MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { getLanguageNameForAI } from '@/i18n/translations';
+import { LANGUAGE_OPTIONS } from '@/i18n/translations';
 import {
   buildAnonymizedBabyContext,
   GeminiApiError,
   sendGeminiChatMessage,
 } from '@/services/gemini';
-import { getGeminiApiKey } from '@/services/secrets';
+import { getGeminiApiKey, getGeminiKeySource } from '@/services/secrets';
 import { generateId } from '@/services/storage';
 import { useApp, useT } from '@/store/app-context';
 import type { ChatMessage } from '@/types/models';
 import { formatTimeShort, getBabyAgeBreakdown } from '@/utils/baby-age';
 import { detectRedFlags } from '@/utils/safety';
 
-const PANTRY_VEGS = ['Carrot', 'Potato', 'Sweet Potato', 'Pumpkin', 'Spinach', 'Tomato', 'Green Beans', 'Beetroot', 'Banana', 'Apple'];
-const PANTRY_GRAINS = ['Rice', 'Finger Millet', 'Oats', 'Semolina', 'Yellow Moong Lentils', 'Whole Wheat Flour'];
-const PANTRY_DAIRY = ['Curd', 'Paneer', 'Ghee'];
-const PANTRY_EGG = ['Egg'];
-const PANTRY_NONVEG = ['Chicken', 'Mild White Fish'];
-
 export function ChatScreenBody() {
   const theme = useTheme();
   const router = useRouter();
   const t = useT();
+  const insets = useSafeAreaInsets();
   const {
     profile,
     feedLogs,
     diaperLogs,
     chatMessages,
     settings,
+    queuedChatPrompt,
+    consumeQueuedChatPrompt,
     appendChatMessages,
     clearChatMessages,
   } = useApp();
 
   const [apiKey, setApiKey] = useState('');
+  const [keySource, setKeySource] = useState<'user' | 'env' | 'none'>('none');
   const [checkedKey, setCheckedKey] = useState(false);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
@@ -67,102 +65,230 @@ export function ChatScreenBody() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [showContext, setShowContext] = useState(false);
   const [showKitchen, setShowKitchen] = useState(false);
-  const [selectedGroceries, setSelectedGroceries] = useState<string[]>([]);
-  const [customGrocery, setCustomGrocery] = useState('');
   const [streamingMsgId, setStreamingMsgId] = useState<string | null>(null);
-  const [streamingWordCount, setStreamingWordCount] = useState(0);
-  const [lastUserQuestion, setLastUserQuestion] = useState<string>('');
+  const [streamingVisibleText, setStreamingVisibleText] = useState('');
+
   const listRef = useRef<FlatList<ChatMessage>>(null);
   const streamIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const streamTokensRef = useRef<string[]>([]);
+  const requestAbortRef = useRef<AbortController | null>(null);
+  const scrollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const copyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const userScrolledUpRef = useRef(false);
+  const chatMessagesRef = useRef(chatMessages);
+  chatMessagesRef.current = chatMessages;
+  const sendingRef = useRef(false);
 
   const stopStreamAnimation = useCallback(() => {
     if (streamIntervalRef.current) {
       clearInterval(streamIntervalRef.current);
       streamIntervalRef.current = null;
     }
+    streamTokensRef.current = [];
     setStreamingMsgId(null);
-    setStreamingWordCount(0);
+    setStreamingVisibleText('');
+  }, []);
+
+  const abortActiveRequest = useCallback(() => {
+    if (requestAbortRef.current) {
+      requestAbortRef.current.abort();
+      requestAbortRef.current = null;
+    }
   }, []);
 
   useEffect(() => {
     return () => {
-      if (streamIntervalRef.current) {
-        clearInterval(streamIntervalRef.current);
-      }
+      if (streamIntervalRef.current) clearInterval(streamIntervalRef.current);
+      if (requestAbortRef.current) requestAbortRef.current.abort();
+      if (scrollTimeoutRef.current) clearTimeout(scrollTimeoutRef.current);
+      if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current);
     };
+  }, []);
+
+  const scrollToBottom = useCallback((animated = true) => {
+    if (userScrolledUpRef.current) return;
+    if (scrollTimeoutRef.current) clearTimeout(scrollTimeoutRef.current);
+    scrollTimeoutRef.current = setTimeout(() => {
+      listRef.current?.scrollToEnd({ animated });
+    }, 80);
   }, []);
 
   const startSmoothReveal = useCallback(
     (msgId: string, fullText: string) => {
       stopStreamAnimation();
       const tokens = fullText.split(/(\s+)/);
-      if (tokens.length <= 4) return;
+      if (tokens.length <= 6) return;
+      streamTokensRef.current = tokens;
+      userScrolledUpRef.current = false;
+      let cursor = 6;
       setStreamingMsgId(msgId);
-      setStreamingWordCount(4);
-      let cursor = 4;
-      const step = Math.max(2, Math.ceil(tokens.length / 90));
+      setStreamingVisibleText(tokens.slice(0, cursor).join(''));
+      const step = Math.max(3, Math.ceil(tokens.length / 55));
       streamIntervalRef.current = setInterval(() => {
-        cursor = Math.min(tokens.length, cursor + step);
-        setStreamingWordCount(cursor);
-        listRef.current?.scrollToEnd({ animated: false });
-        if (cursor >= tokens.length) {
+        const allTokens = streamTokensRef.current;
+        cursor = Math.min(allTokens.length, cursor + step);
+        setStreamingVisibleText(allTokens.slice(0, cursor).join(''));
+        if (!userScrolledUpRef.current) {
+          listRef.current?.scrollToEnd({ animated: false });
+        }
+        if (cursor >= allTokens.length) {
           stopStreamAnimation();
         }
-      }, 28);
+      }, 45);
     },
     [stopStreamAnimation]
   );
 
-  const proteinOptions = useMemo(() => {
-    const diet = profile?.dietPreference ?? 'non_veg';
-    if (diet === 'veg') return PANTRY_DAIRY;
-    if (diet === 'eggetarian') return [...PANTRY_DAIRY, ...PANTRY_EGG];
-    return [...PANTRY_DAIRY, ...PANTRY_EGG, ...PANTRY_NONVEG];
-  }, [profile?.dietPreference]);
+  const handleSend = useCallback(
+    async (overrideText?: string, options?: { skipRedFlagCheck?: boolean }) => {
+      const text = (overrideText ?? draft).trim();
+      if (!text || sendingRef.current) return;
 
-  const toggleGrocery = (item: string) => {
-    setSelectedGroceries((prev) =>
-      prev.includes(item) ? prev.filter((x) => x !== item) : [...prev, item]
-    );
-  };
+      const priorHistory = chatMessagesRef.current;
+      userScrolledUpRef.current = false;
 
-  const handleSuggestFromKitchen = () => {
-    const extras = customGrocery
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const allItems = [...selectedGroceries, ...extras];
-    if (allItems.length === 0) return;
-    const regionLabel =
-      profile?.regionPreference === 'south_india'
-        ? 'South Indian'
-        : profile?.regionPreference === 'north_india'
-          ? 'North Indian'
-          : 'South or North Indian';
-    const prompt =
-      age.months < 6
-        ? `I have these items at home: ${allItems.join(', ')}. My baby is under 6 months, so please explain briefly what is safe for baby now (exclusive milk) and suggest a nourishing ${regionLabel} meal I can cook for myself with these ingredients to support recovery and milk supply, plus key nutrients.`
-        : `I have these ingredients at home: ${allItems.join(', ')}. Please suggest 1–2 age-safe ${regionLabel} baby meal recipes for a ${age.label} baby, with exact texture/cooking steps, choking safety tips, and key nutrients (iron, protein, calcium, vitamins) in each dish.`;
-    setShowKitchen(false);
-    setSelectedGroceries([]);
-    setCustomGrocery('');
-    void handleSend(prompt);
-  };
+      const userMsg: ChatMessage = {
+        id: generateId('msg_u'),
+        role: 'user',
+        text,
+        createdAt: new Date().toISOString(),
+      };
+
+      const immediateMessages: ChatMessage[] = [userMsg];
+      if (!options?.skipRedFlagCheck) {
+        const redFlag = detectRedFlags(text);
+        if (redFlag.isRedFlag) {
+          immediateMessages.push({
+            id: generateId('msg_rf'),
+            role: 'assistant',
+            text: `Urgent Safety Check: You mentioned ${redFlag.reasons.join(', ')}. Please contact your pediatrician right away or call emergency services (108 / 112 in India) — especially for young infants. Do not wait for an AI response before seeking care.`,
+            createdAt: new Date().toISOString(),
+            isRedFlagWarning: true,
+          });
+        }
+      }
+
+      appendChatMessages(immediateMessages);
+      if (!overrideText) setDraft('');
+      scrollToBottom(true);
+
+      const keyToUse = apiKey || (await getGeminiApiKey());
+      if (!keyToUse) {
+        appendChatMessages([
+          {
+            id: generateId('msg_err'),
+            role: 'assistant',
+            text: 'Connect your free Google AI Studio Gemini API key in Baby Settings to receive live answers. Offline feeding guides are always available in the Log tab.',
+            createdAt: new Date().toISOString(),
+            isError: true,
+            retryText: text,
+            errorCode: 'missing_key',
+          },
+        ]);
+        scrollToBottom(true);
+        return;
+      }
+
+      abortActiveRequest();
+      const abortController = new AbortController();
+      requestAbortRef.current = abortController;
+      sendingRef.current = true;
+      setSending(true);
+      scrollToBottom(true);
+
+      try {
+        const reply = await sendGeminiChatMessage({
+          apiKey: keyToUse,
+          modelId: settings.geminiModelId,
+          history: priorHistory,
+          userText: text,
+          profile,
+          feedLogs,
+          diaperLogs,
+          language: settings.language,
+          signal: abortController.signal,
+        });
+        if (abortController.signal.aborted) return;
+        const assistantId = generateId('msg_a');
+        appendChatMessages([
+          {
+            id: assistantId,
+            role: 'assistant',
+            text: reply,
+            createdAt: new Date().toISOString(),
+          },
+        ]);
+        startSmoothReveal(assistantId, reply);
+        scrollToBottom(true);
+      } catch (err) {
+        if (err instanceof GeminiApiError && err.code === 'aborted') {
+          return;
+        }
+        const errorCode = err instanceof GeminiApiError ? err.code : 'unknown';
+        const message =
+          err instanceof GeminiApiError
+            ? err.message
+            : 'Could not reach the AI service right now. Please try again.';
+        appendChatMessages([
+          {
+            id: generateId('msg_err'),
+            role: 'assistant',
+            text: message,
+            createdAt: new Date().toISOString(),
+            isError: true,
+            retryText: text,
+            errorCode,
+          },
+        ]);
+        scrollToBottom(true);
+      } finally {
+        if (requestAbortRef.current === abortController) {
+          requestAbortRef.current = null;
+        }
+        sendingRef.current = false;
+        setSending(false);
+      }
+    },
+    [
+      abortActiveRequest,
+      apiKey,
+      appendChatMessages,
+      diaperLogs,
+      draft,
+      feedLogs,
+      profile,
+      scrollToBottom,
+      settings.geminiModelId,
+      settings.language,
+      startSmoothReveal,
+    ]
+  );
 
   useFocusEffect(
     useCallback(() => {
       let active = true;
-      void getGeminiApiKey().then((k) => {
+      void Promise.all([getGeminiApiKey(), getGeminiKeySource()]).then(([k, src]) => {
         if (active) {
           setApiKey(k);
+          setKeySource(src);
           setCheckedKey(true);
         }
       });
       return () => {
         active = false;
+        stopStreamAnimation();
+        abortActiveRequest();
       };
-    }, [])
+    }, [abortActiveRequest, stopStreamAnimation])
   );
+
+  useEffect(() => {
+    if (!queuedChatPrompt || !checkedKey) return;
+    const prompt = consumeQueuedChatPrompt();
+    if (prompt) {
+      void handleSend(prompt, { skipRedFlagCheck: true });
+    }
+  }, [checkedKey, consumeQueuedChatPrompt, handleSend, queuedChatPrompt]);
 
   const age = profile ? getBabyAgeBreakdown(profile.dob) : { months: 0, label: 'newborn' };
 
@@ -179,7 +305,7 @@ export function ChatScreenBody() {
       return [
         'Iron-rich first solid foods for my baby?',
         'How to safely introduce egg or lentils?',
-        'When is salt or honey safe for babies?',
+        'When are salt and honey safe for babies?',
         'Helping baby adjust to textured foods?',
       ];
     }
@@ -191,121 +317,68 @@ export function ChatScreenBody() {
     ];
   }, [age.months]);
 
-  const scrollToBottom = () => {
-    setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 80);
-  };
+  const langBadgeLabel = useMemo(() => {
+    const found = LANGUAGE_OPTIONS.find((l) => l.code === settings.language);
+    return found ? found.nativeLabel : 'English';
+  }, [settings.language]);
 
-  const handleSend = async (overrideText?: string) => {
-    const text = (overrideText ?? draft).trim();
-    if (!text || sending) return;
-
-    const userMsg: ChatMessage = {
-      id: generateId('msg_u'),
-      role: 'user',
-      text,
-      createdAt: new Date().toISOString(),
-    };
-
-    const redFlag = detectRedFlags(text);
-    const immediateMessages: ChatMessage[] = [userMsg];
-    if (redFlag.isRedFlag) {
-      immediateMessages.push({
-        id: generateId('msg_rf'),
-        role: 'assistant',
-        text: `Urgent Safety Check: You mentioned ${redFlag.reasons.join(', ')}. Please contact your pediatrician right away or visit the nearest emergency department — especially for young infants. Do not wait for an AI response before seeking care.`,
-        createdAt: new Date().toISOString(),
-        isRedFlagWarning: true,
-      });
-    }
-
-    appendChatMessages(immediateMessages);
-    setLastUserQuestion(text);
-    setDraft('');
-    scrollToBottom();
-
-    const keyToUse = apiKey || (await getGeminiApiKey());
-    if (!keyToUse) {
-      appendChatMessages([
-        {
-          id: generateId('msg_err'),
-          role: 'assistant',
-          text: 'Connect your free Google AI Studio Gemini API key in Baby Settings to receive live answers. Offline feeding guides are always available in the Log tab.',
-          createdAt: new Date().toISOString(),
-          isError: true,
-        },
-      ]);
-      scrollToBottom();
-      return;
-    }
-
-    setSending(true);
-    scrollToBottom();
-    try {
-      const reply = await sendGeminiChatMessage({
-        apiKey: keyToUse,
-        modelId: settings.geminiModelId,
-        history: [...chatMessages, userMsg],
-        userText: text,
-        profile,
-        feedLogs,
-        diaperLogs,
-        language: settings.language,
-      });
-      const assistantId = generateId('msg_a');
-      appendChatMessages([
-        {
-          id: assistantId,
-          role: 'assistant',
-          text: reply,
-          createdAt: new Date().toISOString(),
-        },
-      ]);
-      startSmoothReveal(assistantId, reply);
-      scrollToBottom();
-    } catch (err) {
-      const message =
-        err instanceof GeminiApiError
-          ? err.message
-          : 'Could not reach the AI service right now. Please try again.';
-      appendChatMessages([
-        {
-          id: generateId('msg_err'),
-          role: 'assistant',
-          text: message,
-          createdAt: new Date().toISOString(),
-          isError: true,
-        },
-      ]);
-      scrollToBottom();
-    } finally {
-      setSending(false);
-    }
+  const handlePantryItems = (items: string[]) => {
+    const prompt = buildKitchenPrompt(items, profile);
+    void handleSend(prompt, { skipRedFlagCheck: true });
   };
 
   const handleCopy = async (msg: ChatMessage) => {
+    let copied = false;
     try {
       await Clipboard.setStringAsync(msg.text);
+      copied = true;
     } catch {
       if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
-        await navigator.clipboard.writeText(msg.text);
+        try {
+          await navigator.clipboard.writeText(msg.text);
+          copied = true;
+        } catch {
+          copied = false;
+        }
       }
     }
-    setCopiedId(msg.id);
-    setTimeout(() => setCopiedId(null), 1600);
+    if (copied) {
+      setCopiedId(msg.id);
+      if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current);
+      copyTimeoutRef.current = setTimeout(() => setCopiedId(null), 1600);
+    }
   };
 
   const confirmClear = () => {
+    const performClear = () => {
+      stopStreamAnimation();
+      abortActiveRequest();
+      sendingRef.current = false;
+      setSending(false);
+      clearChatMessages();
+    };
     if (Platform.OS === 'web') {
       if (typeof window === 'undefined' || window.confirm('Clear all saved conversation messages?')) {
-        clearChatMessages();
+        performClear();
       }
       return;
     }
     Alert.alert('Clear chat history?', 'All saved messages on this device will be removed.', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Clear', style: 'destructive', onPress: clearChatMessages },
+      { text: 'Clear', style: 'destructive', onPress: performClear },
     ]);
   };
+
+  const needsSettingsAction = (item: ChatMessage) =>
+    item.errorCode === 'missing_key' ||
+    item.errorCode === 'invalid_key' ||
+    item.errorCode === 'model_not_found' ||
+    !apiKey;
+
+  const composerBottomPad =
+    Platform.OS === 'web'
+      ? Spacing.three
+      : Math.max(Spacing.two, insets.bottom);
 
   return (
     <SafeAreaView edges={['top']} style={[styles.safe, { backgroundColor: theme.background }]}>
@@ -316,37 +389,38 @@ export function ChatScreenBody() {
             <View style={styles.headerText}>
               <View style={styles.titleRow}>
                 <ThemedText type="subtitle">{t.aiTitle}</ThemedText>
-                <Badge label={getLanguageNameForAI(settings.language).split(' ')[0]} tone="primary" />
+                <Badge label={langBadgeLabel} tone="lavender" />
+                {keySource === 'env' ? <Badge label="Env Key" tone="info" /> : null}
               </View>
-              <ThemedText type="caption" themeColor="textSecondary" numberOfLines={1}>
+              <ThemedText type="caption" themeColor="textSecondary">
                 {t.aiSubtitle}
               </ThemedText>
             </View>
             <View style={styles.headerActions}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="What's in my kitchen?"
-                onPress={() => setShowKitchen((v) => !v)}
-                style={[
-                  styles.iconBtn,
-                  { backgroundColor: showKitchen ? theme.eggSoft : theme.backgroundElement },
-                ]}>
-                <AppIcon name="utensils" size={17} color={showKitchen ? theme.egg : theme.textSecondary} />
+                accessibilityLabel="Open kitchen pantry picker"
+                hitSlop={6}
+                onPress={() => setShowKitchen(true)}
+                style={[styles.iconBtn, { backgroundColor: theme.eggSoft }]}>
+                <AppIcon name="utensils" size={17} color={theme.eggText} />
               </Pressable>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Toggle privacy context"
+                hitSlop={6}
                 onPress={() => setShowContext((v) => !v)}
                 style={[
                   styles.iconBtn,
                   { backgroundColor: showContext ? theme.infoSoft : theme.backgroundElement },
                 ]}>
-                <AppIcon name="info" size={18} color={showContext ? theme.info : theme.textSecondary} />
+                <AppIcon name="info" size={18} color={showContext ? theme.infoText : theme.textSecondary} />
               </Pressable>
               {chatMessages.length > 0 ? (
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Clear conversation"
+                  hitSlop={6}
                   onPress={confirmClear}
                   style={[styles.iconBtn, { backgroundColor: theme.backgroundElement }]}>
                   <AppIcon name="trash" size={17} color={theme.textSecondary} />
@@ -355,13 +429,13 @@ export function ChatScreenBody() {
             </View>
           </View>
 
-          {/* Compact Disclaimer Bar */}
+          {/* Compact Disclaimer Bar (no clipping!) */}
           <Pressable
             accessibilityRole="button"
             onPress={() => setShowContext((v) => !v)}
             style={[styles.disclaimerBar, { backgroundColor: theme.infoSoft }]}>
-            <AppIcon name="shield" size={14} color={theme.info} />
-            <ThemedText type="caption" style={{ flex: 1, color: theme.info }} numberOfLines={2}>
+            <AppIcon name="shield" size={14} color={theme.infoText} />
+            <ThemedText type="caption" style={{ flex: 1, color: theme.infoText }}>
               {t.aiDisclaimer}
             </ThemedText>
           </Pressable>
@@ -379,109 +453,10 @@ export function ChatScreenBody() {
             </View>
           ) : null}
 
-          {/* Kitchen Grocery Selector Toggle Strip */}
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => setShowKitchen((v) => !v)}
-            style={[
-              styles.kitchenStrip,
-              { backgroundColor: showKitchen ? theme.eggSoft : theme.backgroundElement, borderColor: theme.border },
-            ]}>
-            <AppIcon name="utensils" size={15} color={theme.egg} />
-            <ThemedText type="caption" style={{ flex: 1, fontWeight: '600', color: theme.text }}>
-              What’s in my kitchen? {selectedGroceries.length > 0 ? `(${selectedGroceries.length} picked)` : '— pick items for a recipe & nutrients'}
-            </ThemedText>
-            <AppIcon name={showKitchen ? 'close' : 'chevronRight'} size={15} color={theme.textSecondary} />
-          </Pressable>
-
-          {showKitchen ? (
-            <Animated.View entering={FadeInDown.duration(220)} style={styles.padH}>
-              <Card tone="eggSoft" style={styles.kitchenCard}>
-                <ScrollView
-                  nestedScrollEnabled
-                  style={styles.kitchenScroll}
-                  contentContainerStyle={{ gap: Spacing.two }}>
-                  <ThemedText type="caption" style={{ fontWeight: '700', color: theme.egg }}>
-                    VEGETABLES & FRUIT
-                  </ThemedText>
-                  <View style={styles.kitchenChips}>
-                    {PANTRY_VEGS.map((item) => (
-                      <Chip
-                        key={item}
-                        label={item}
-                        selected={selectedGroceries.includes(item)}
-                        onPress={() => toggleGrocery(item)}
-                        tone="veg"
-                      />
-                    ))}
-                  </View>
-
-                  <ThemedText type="caption" style={{ fontWeight: '700', color: theme.egg }}>
-                    GRAINS & LENTILS
-                  </ThemedText>
-                  <View style={styles.kitchenChips}>
-                    {PANTRY_GRAINS.map((item) => (
-                      <Chip
-                        key={item}
-                        label={item}
-                        selected={selectedGroceries.includes(item)}
-                        onPress={() => toggleGrocery(item)}
-                        tone="primary"
-                      />
-                    ))}
-                  </View>
-
-                  <ThemedText type="caption" style={{ fontWeight: '700', color: theme.egg }}>
-                    {profile?.dietPreference === 'veg' ? 'DAIRY' : 'DAIRY, EGG & NON-VEG'}
-                  </ThemedText>
-                  <View style={styles.kitchenChips}>
-                    {proteinOptions.map((item) => (
-                      <Chip
-                        key={item}
-                        label={item}
-                        selected={selectedGroceries.includes(item)}
-                        onPress={() => toggleGrocery(item)}
-                        tone={item === 'Chicken' || item === 'Mild White Fish' ? 'nonVeg' : 'egg'}
-                      />
-                    ))}
-                  </View>
-
-                  <ClearableInput
-                    value={customGrocery}
-                    onChangeText={setCustomGrocery}
-                    surfaceTone="surface"
-                    placeholder="Other items (e.g., bottle gourd, drumstick, apple)"
-                  />
-                </ScrollView>
-                <View style={styles.kitchenActions}>
-                  {selectedGroceries.length > 0 || customGrocery.trim().length > 0 ? (
-                    <Button
-                      title="Clear"
-                      variant="ghost"
-                      size="sm"
-                      onPress={() => {
-                        setSelectedGroceries([]);
-                        setCustomGrocery('');
-                      }}
-                    />
-                  ) : null}
-                  <Button
-                    title="Suggest Meal & Nutrition"
-                    icon="sparkles"
-                    size="sm"
-                    disabled={sending || (selectedGroceries.length === 0 && !customGrocery.trim())}
-                    onPress={handleSuggestFromKitchen}
-                    style={{ flex: 1 }}
-                  />
-                </View>
-              </Card>
-            </Animated.View>
-          ) : null}
-
           {checkedKey && !apiKey ? (
             <View style={styles.padH}>
               <Card tone="eggSoft" style={styles.keyBanner}>
-                <AppIcon name="key" size={18} color={theme.egg} />
+                <AppIcon name="key" size={18} color={theme.eggText} />
                 <View style={{ flex: 1, gap: 2 }}>
                   <ThemedText type="smallBold">Connect your free Gemini API key</ThemedText>
                   <ThemedText type="caption" themeColor="textSecondary">
@@ -507,40 +482,50 @@ export function ChatScreenBody() {
             contentContainerStyle={styles.messageList}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
+            onScrollBeginDrag={() => {
+              userScrolledUpRef.current = true;
+            }}
             onContentSizeChange={() => {
-              if (chatMessages.length > 0 || sending) {
+              if ((chatMessages.length > 0 || sending) && !userScrolledUpRef.current) {
                 listRef.current?.scrollToEnd({ animated: false });
               }
             }}
             ListEmptyComponent={
               <View style={styles.emptyWrap}>
-                <View style={[styles.emptyIcon, { backgroundColor: theme.primarySoft }]}>
-                  <AppIcon name="sparkles" size={26} color={theme.primary} />
-                </View>
+                <CuteBabyAvatar size={74} />
                 <ThemedText type="section" style={{ textAlign: 'center' }}>
                   {t.aiEmptyTitle}
                 </ThemedText>
-                <ThemedText type="small" themeColor="textSecondary" style={{ textAlign: 'center', maxWidth: 320 }}>
+                <ThemedText type="small" themeColor="textSecondary" style={{ textAlign: 'center' }}>
                   {t.aiEmptySub}
                 </ThemedText>
+                <Button
+                  title="Pick Kitchen Items"
+                  variant="secondary"
+                  icon="utensils"
+                  size="sm"
+                  disabled={sending}
+                  onPress={() => setShowKitchen(true)}
+                />
                 <View style={styles.promptGrid}>
                   {quickPrompts.map((p) => (
                     <Pressable
                       key={p}
                       accessibilityRole="button"
+                      disabled={sending}
                       onPress={() => void handleSend(p)}
                       style={({ pressed }) => [
                         styles.promptRow,
                         {
                           backgroundColor: theme.surface,
                           borderColor: theme.border,
-                          opacity: pressed ? 0.8 : 1,
+                          opacity: sending ? 0.5 : pressed ? 0.8 : 1,
                         },
                       ]}>
-                      <ThemedText type="small" style={{ flex: 1 }}>
+                      <ThemedText type="smallBold" style={{ flex: 1 }}>
                         {p}
                       </ThemedText>
-                      <AppIcon name="chevronRight" size={16} color={theme.primary} />
+                      <AppIcon name="chevronRight" size={16} color={theme.primaryText} />
                     </Pressable>
                   ))}
                 </View>
@@ -565,9 +550,6 @@ export function ChatScreenBody() {
             renderItem={({ item }) => {
               const isUser = item.role === 'user';
               const isStreaming = !isUser && streamingMsgId === item.id;
-              const visibleText = isStreaming
-                ? item.text.split(/(\s+)/).slice(0, streamingWordCount).join('')
-                : item.text;
               return (
                 <Animated.View
                   entering={FadeInDown.duration(220)}
@@ -585,8 +567,8 @@ export function ChatScreenBody() {
                     ]}>
                     {item.isRedFlagWarning ? (
                       <View style={styles.flagHead}>
-                        <AppIcon name="warning" size={15} color={theme.danger} />
-                        <ThemedText type="smallBold" style={{ color: theme.danger }}>
+                        <AppIcon name="warning" size={15} color={theme.dangerText} />
+                        <ThemedText type="smallBold" style={{ color: theme.dangerText }}>
                           Urgent Pediatric Warning
                         </ThemedText>
                       </View>
@@ -598,8 +580,9 @@ export function ChatScreenBody() {
                       </ThemedText>
                     ) : (
                       <FormattedMessage
-                        text={isStreaming ? `${visibleText} ▍` : item.text}
-                        textColor={item.isRedFlagWarning ? theme.danger : theme.text}
+                        text={isStreaming ? streamingVisibleText : item.text}
+                        showCursor={isStreaming}
+                        textColor={item.isRedFlagWarning ? theme.dangerText : theme.text}
                       />
                     )}
 
@@ -612,31 +595,43 @@ export function ChatScreenBody() {
                       {!isUser ? (
                         <View style={styles.bubbleActions}>
                           {isStreaming ? (
-                            <Pressable onPress={stopStreamAnimation}>
-                              <ThemedText type="caption" style={{ color: theme.primary, fontWeight: '700' }}>
+                            <Pressable
+                              accessibilityRole="button"
+                              hitSlop={8}
+                              onPress={stopStreamAnimation}>
+                              <ThemedText type="caption" style={{ color: theme.primaryText, fontWeight: '700' }}>
                                 Show all
                               </ThemedText>
                             </Pressable>
                           ) : null}
-                          {item.isError && !apiKey ? (
-                            <Pressable onPress={() => router.push('/profile')}>
-                              <ThemedText type="caption" style={{ color: theme.primary, fontWeight: '700' }}>
+                          {item.isError && needsSettingsAction(item) ? (
+                            <Pressable
+                              accessibilityRole="button"
+                              hitSlop={8}
+                              onPress={() => router.push('/profile')}>
+                              <ThemedText type="caption" style={{ color: theme.primaryText, fontWeight: '700' }}>
                                 Open Settings
                               </ThemedText>
                             </Pressable>
                           ) : null}
-                          {item.isError && apiKey && lastUserQuestion ? (
-                            <Pressable onPress={() => void handleSend(lastUserQuestion)}>
-                              <ThemedText type="caption" style={{ color: theme.egg, fontWeight: '700' }}>
+                          {item.isError && item.retryText ? (
+                            <Pressable
+                              accessibilityRole="button"
+                              disabled={sending}
+                              hitSlop={8}
+                              onPress={() => void handleSend(item.retryText)}>
+                              <ThemedText type="caption" style={{ color: theme.eggText, fontWeight: '700' }}>
                                 {t.retry}
                               </ThemedText>
                             </Pressable>
                           ) : null}
                           <Pressable
+                            accessibilityRole="button"
+                            hitSlop={8}
                             onPress={() => void handleCopy(item)}
                             style={styles.copyBtn}>
-                            <AppIcon name="copy" size={13} color={theme.primary} />
-                            <ThemedText type="caption" style={{ color: theme.primary, fontWeight: '600' }}>
+                            <AppIcon name="copy" size={13} color={theme.primaryText} />
+                            <ThemedText type="caption" style={{ color: theme.primaryText, fontWeight: '600' }}>
                               {copiedId === item.id ? t.copied : t.copy}
                             </ThemedText>
                           </Pressable>
@@ -649,7 +644,7 @@ export function ChatScreenBody() {
             }}
           />
 
-          {/* Compact Horizontal Suggested Questions (fixed height, no vertical stretching!) */}
+          {/* Compact Horizontal Suggested Questions */}
           {chatMessages.length > 0 ? (
             <View style={[styles.stripWrap, { borderTopColor: theme.border }]}>
               <ScrollView
@@ -658,17 +653,37 @@ export function ChatScreenBody() {
                 keyboardShouldPersistTaps="handled"
                 style={styles.stripScroll}
                 contentContainerStyle={styles.stripContent}>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={sending}
+                  onPress={() => setShowKitchen(true)}
+                  style={({ pressed }) => [
+                    styles.pillPrompt,
+                    {
+                      backgroundColor: theme.eggSoft,
+                      borderColor: theme.egg,
+                      opacity: sending ? 0.5 : pressed ? 0.75 : 1,
+                    },
+                  ]}>
+                  <View style={styles.pillPromptInner}>
+                    <AppIcon name="utensils" size={12} color={theme.eggText} />
+                    <ThemedText type="caption" numberOfLines={1} style={{ color: theme.eggText, fontWeight: '700' }}>
+                      Pantry
+                    </ThemedText>
+                  </View>
+                </Pressable>
                 {quickPrompts.map((p) => (
                   <Pressable
                     key={p}
                     accessibilityRole="button"
+                    disabled={sending}
                     onPress={() => void handleSend(p)}
                     style={({ pressed }) => [
                       styles.pillPrompt,
                       {
                         backgroundColor: theme.surface,
                         borderColor: theme.border,
-                        opacity: pressed ? 0.75 : 1,
+                        opacity: sending ? 0.5 : pressed ? 0.75 : 1,
                       },
                     ]}>
                     <ThemedText type="caption" numberOfLines={1} style={{ color: theme.textSecondary }}>
@@ -687,6 +702,7 @@ export function ChatScreenBody() {
               {
                 backgroundColor: theme.surface,
                 borderTopColor: theme.border,
+                paddingBottom: composerBottomPad,
               },
             ]}>
             <View
@@ -708,7 +724,13 @@ export function ChatScreenBody() {
                 maxLength={800}
                 onKeyPress={(e) => {
                   if (Platform.OS === 'web') {
-                    const native = e.nativeEvent as unknown as { key?: string; shiftKey?: boolean };
+                    const native = e.nativeEvent as unknown as {
+                      key?: string;
+                      shiftKey?: boolean;
+                      isComposing?: boolean;
+                      keyCode?: number;
+                    };
+                    if (native.isComposing || native.keyCode === 229) return;
                     if (native.key === 'Enter' && !native.shiftKey) {
                       e.preventDefault();
                       void handleSend();
@@ -756,6 +778,13 @@ export function ChatScreenBody() {
           </View>
         </View>
       </KeyboardScreen>
+
+      <PantrySheet
+        visible={showKitchen}
+        onClose={() => setShowKitchen(false)}
+        profile={profile}
+        onSubmitItems={handlePantryItems}
+      />
     </SafeAreaView>
   );
 }
@@ -791,18 +820,6 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.two,
   },
   padH: { paddingHorizontal: Spacing.four, paddingTop: Spacing.two },
-  kitchenStrip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: Spacing.four,
-    paddingVertical: Spacing.two,
-    borderBottomWidth: 1,
-  },
-  kitchenCard: { gap: Spacing.two },
-  kitchenScroll: { maxHeight: 210 },
-  kitchenChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  kitchenActions: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   keyBanner: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   messageList: {
     paddingHorizontal: Spacing.four,
@@ -811,18 +828,11 @@ const styles = StyleSheet.create({
     flexGrow: 1,
   },
   emptyWrap: {
-    paddingTop: Spacing.six,
+    paddingTop: Spacing.five,
     alignItems: 'center',
     gap: Spacing.three,
   },
-  emptyIcon: {
-    width: 56,
-    height: 56,
-    borderRadius: Radius.full,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  promptGrid: { width: '100%', gap: Spacing.two, marginTop: Spacing.two },
+  promptGrid: { width: '100%', gap: Spacing.two, marginTop: Spacing.one },
   promptRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -886,6 +896,11 @@ const styles = StyleSheet.create({
     borderRadius: Radius.full,
     borderWidth: 1,
   },
+  pillPromptInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
   inputBar: {
     flexGrow: 0,
     flexShrink: 0,
@@ -893,7 +908,7 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     gap: Spacing.two,
     paddingHorizontal: Spacing.four,
-    paddingVertical: Spacing.three,
+    paddingTop: Spacing.three,
     borderTopWidth: 1,
   },
   chatInputWrap: {

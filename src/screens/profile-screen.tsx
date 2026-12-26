@@ -1,11 +1,13 @@
 import * as Clipboard from 'expo-clipboard';
-import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   Switch,
   View,
@@ -13,34 +15,59 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppIcon } from '@/components/app-icon';
+import { FeedDonut } from '@/components/dashboard/feed-donut';
+import { GrowthSparkline } from '@/components/dashboard/growth-sparkline';
+import { TimingDotStrip } from '@/components/dashboard/timing-dot-strip';
+import { WeeklyBarChart } from '@/components/dashboard/weekly-bar-chart';
 import { AppTourModal } from '@/components/onboarding/app-tour-modal';
-import { VaccineTrackerModal } from '@/components/vaccines/vaccine-tracker-modal';
-import { WidgetStudioModal } from '@/components/widgets/app-widgets';
 import { ThemedText } from '@/components/themed-text';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Chip } from '@/components/ui/chip';
 import { ClearableInput } from '@/components/ui/clearable-input';
+import { CuteBabyAvatar } from '@/components/ui/cute-baby-avatar';
 import { KeyboardScreen } from '@/components/ui/keyboard-screen';
+import { SegmentedTabs } from '@/components/ui/segmented-tabs';
 import { ToastBanner } from '@/components/ui/toast-banner';
+import { VaccineTrackerModal } from '@/components/vaccines/vaccine-tracker-modal';
+import { WidgetStudioModal } from '@/components/widgets/app-widgets';
 import { RECOMMENDED_GEMINI_MODELS } from '@/constants/ai';
 import { BottomTabInset, MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { LANGUAGE_OPTIONS } from '@/i18n/translations';
 import { exportFeedsCsv, exportJsonBackup, pickAndReadBackupJson } from '@/services/backup';
-import { testGeminiConnection } from '@/services/gemini';
+import { normalizeGeminiModelId, testGeminiConnection } from '@/services/gemini';
 import { requestNotificationPermission } from '@/services/notifications';
-import { clearGeminiApiKey, getGeminiApiKey, hasStoredUserKey, saveGeminiApiKey } from '@/services/secrets';
+import {
+  clearGeminiApiKey,
+  getGeminiApiKey,
+  getGeminiKeySource,
+  saveGeminiApiKey,
+} from '@/services/secrets';
 import { CURRENT_SCHEMA_VERSION } from '@/services/storage';
 import { useApp, useT } from '@/store/app-context';
-import type { DietPreference, FeedMode, RegionPreference, ThemeMode, VolumeUnit } from '@/types/models';
-import { buildPediatricianSummary } from '@/utils/analytics';
+import type {
+  DietPreference,
+  FeedMode,
+  RegionPreference,
+  ThemeMode,
+  VolumeUnit,
+} from '@/types/models';
+import {
+  buildPediatricianSummary,
+  buildSmartInsights,
+  computeDailySeries,
+  computeTodaySummary,
+} from '@/utils/analytics';
 import { getBabyAgeBreakdown } from '@/utils/baby-age';
+
+const ML_PER_OZ = 29.5735;
 
 export function ProfileScreenBody() {
   const theme = useTheme();
   const router = useRouter();
+  const params = useLocalSearchParams<{ section?: string }>();
   const t = useT();
   const {
     profile,
@@ -63,6 +90,11 @@ export function ProfileScreenBody() {
   } = useApp();
 
   const [editing, setEditing] = useState(false);
+  const [pageTab, setPageTab] = useState<'settings' | 'trends'>(
+    params.section === 'trends' ? 'trends' : 'settings'
+  );
+  const [chartDays, setChartDays] = useState<7 | 14>(7);
+  const [chartMetric, setChartMetric] = useState<'feedCount' | 'volumeMl' | 'nursingMins' | 'wetDiapers'>('feedCount');
   const [name, setName] = useState(profile?.name ?? '');
   const [dob, setDob] = useState(profile?.dob ?? '');
   const [birthWeight, setBirthWeight] = useState(String(profile?.birthWeightKg ?? 3.0));
@@ -73,8 +105,15 @@ export function ProfileScreenBody() {
     profile?.targetFeedIntervalMins ? String(profile.targetFeedIntervalMins) : ''
   );
 
+  // Collapsible calm summary rows (UX5 + M10)
+  const [openLanguage, setOpenLanguage] = useState(false);
+  const [openAiSetup, setOpenAiSetup] = useState(false);
+  const [openReminders, setOpenReminders] = useState(false);
+  const [openBackup, setOpenBackup] = useState(false);
+
   const [apiKeyInput, setApiKeyInput] = useState('');
-  const [hasKey, setHasKey] = useState(false);
+  const [revealKey, setRevealKey] = useState(false);
+  const [keySource, setKeySource] = useState<'user' | 'env' | 'none'>('none');
   const [testingKey, setTestingKey] = useState(false);
   const [customModel, setCustomModel] = useState(settings.geminiModelId);
   const [showTour, setShowTour] = useState(false);
@@ -82,19 +121,54 @@ export function ProfileScreenBody() {
   const [showWidgetStudio, setShowWidgetStudio] = useState(false);
   const [showKeySteps, setShowKeySteps] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (params.section === 'trends') {
+      setPageTab('trends');
+    }
+  }, [params.section]);
+
+  useEffect(() => {
+    setCustomModel(settings.geminiModelId);
+  }, [settings.geminiModelId]);
 
   useFocusEffect(
     useCallback(() => {
-      void hasStoredUserKey().then(setHasKey);
+      void getGeminiKeySource().then(setKeySource);
     }, [])
   );
 
   const showStatus = (msg: string) => {
+    if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
     setStatusMsg(msg);
-    setTimeout(() => setStatusMsg(null), 3200);
+    statusTimerRef.current = setTimeout(() => setStatusMsg(null), 3200);
   };
 
   const age = profile ? getBabyAgeBreakdown(profile.dob) : null;
+  const now = new Date();
+  const todaySummary = computeTodaySummary(feedLogs, diaperLogs, profile, now);
+  const rawSeries = useMemo(
+    () => computeDailySeries(feedLogs, diaperLogs, chartDays, now),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [feedLogs, diaperLogs, chartDays]
+  );
+  const chartSeries = useMemo(() => {
+    if (chartMetric !== 'volumeMl' || settings.volumeUnit !== 'oz') return rawSeries;
+    return rawSeries.map((pt) => ({
+      ...pt,
+      volumeMl: Number((pt.volumeMl / ML_PER_OZ).toFixed(1)),
+    }));
+  }, [chartMetric, rawSeries, settings.volumeUnit]);
+
+  const insights = buildSmartInsights(todaySummary, feedLogs, diaperLogs, profile, now);
+  const latestGrowth = growthLogs[growthLogs.length - 1] ?? null;
+
+  const activeLang = LANGUAGE_OPTIONS.find((l) => l.code === settings.language);
+  const hasSavedUserKey = keySource === 'user';
+  const keyBadgeLabel =
+    keySource === 'user' ? 'Connected' : keySource === 'env' ? 'Env Key' : 'Not set';
+  const keyBadgeTone = keySource === 'user' ? 'veg' : keySource === 'env' ? 'info' : 'egg';
 
   const startEditing = () => {
     setName(profile?.name ?? '');
@@ -113,12 +187,16 @@ export function ProfileScreenBody() {
       return;
     }
     const parsedW = Number.parseFloat(birthWeight);
+    if (!Number.isFinite(parsedW) || parsedW < 0.5 || parsedW > 10) {
+      showStatus('Enter a valid birth weight between 0.5 kg and 10.0 kg.');
+      return;
+    }
     const parsedInt = Number.parseInt(intervalMins, 10);
     saveProfile({
       name: name.trim(),
       dob: dob.trim(),
       gender: profile?.gender ?? 'neutral',
-      birthWeightKg: Number.isFinite(parsedW) && parsedW > 0.5 ? parsedW : 3.0,
+      birthWeightKg: parsedW,
       primaryFeedMode: feedMode,
       dietPreference: diet,
       regionPreference: region,
@@ -137,17 +215,34 @@ export function ProfileScreenBody() {
     const ok = await saveGeminiApiKey(apiKeyInput.trim());
     if (ok) {
       setApiKeyInput('');
-      setHasKey(true);
-      showStatus('Gemini API key saved securely on this device!');
+      setKeySource('user');
+      showStatus(
+        Platform.OS === 'web'
+          ? 'Gemini key saved in this browser’s localStorage.'
+          : 'Gemini API key saved securely on this device!'
+      );
     } else {
-      showStatus('Could not store key securely.');
+      showStatus('Could not store key.');
     }
   };
 
-  const handleRemoveApiKey = async () => {
-    await clearGeminiApiKey();
-    setHasKey(false);
-    showStatus('Gemini API key removed.');
+  const confirmRemoveApiKey = () => {
+    const doRemove = async () => {
+      await clearGeminiApiKey();
+      const nextSrc = await getGeminiKeySource();
+      setKeySource(nextSrc);
+      showStatus('Saved Gemini API key removed.');
+    };
+    if (Platform.OS === 'web') {
+      if (typeof window === 'undefined' || window.confirm('Remove saved Gemini API key?')) {
+        void doRemove();
+      }
+      return;
+    }
+    Alert.alert('Remove Gemini API key?', 'You can paste a new free key anytime.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Remove', style: 'destructive', onPress: () => void doRemove() },
+    ]);
   };
 
   const handleTestApiKey = async () => {
@@ -156,10 +251,11 @@ export function ProfileScreenBody() {
       showStatus('Paste or save a Gemini API key first.');
       return;
     }
+    const modelToTest = normalizeGeminiModelId(customModel || settings.geminiModelId);
     setTestingKey(true);
     try {
-      await testGeminiConnection(keyToTest, settings.geminiModelId);
-      showStatus(`Gemini connected cleanly on ${settings.geminiModelId}!`);
+      await testGeminiConnection(keyToTest, modelToTest);
+      showStatus(`Gemini connected cleanly on ${modelToTest}!`);
     } catch (e) {
       showStatus(e instanceof Error ? e.message : 'Connection test failed.');
     } finally {
@@ -167,34 +263,48 @@ export function ProfileScreenBody() {
     }
   };
 
-  const handleCopyDoctorSummary = async () => {
-    const summaryText = buildPediatricianSummary({
+  const getSummaryText = () =>
+    buildPediatricianSummary({
       profile,
       feedLogs,
       diaperLogs,
       growthLogs,
       triedFoods,
+      vaccineRecords,
+      volumeUnit: settings.volumeUnit,
     });
+
+  const handleShareDoctorSummary = async () => {
+    const summaryText = getSummaryText();
+    if (Platform.OS !== 'web') {
+      try {
+        await Share.share({ message: summaryText, title: 'Nourish 7-Day Baby Summary' });
+        return;
+      } catch {
+        // Fallback to copy
+      }
+    }
     try {
       await Clipboard.setStringAsync(summaryText);
-      showStatus('7-day pediatrician summary copied — ready to paste!');
+      showStatus('7-day pediatrician summary copied — ready for WhatsApp!');
     } catch {
       if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
         await navigator.clipboard.writeText(summaryText);
-        showStatus('7-day pediatrician summary copied — ready to paste!');
+        showStatus('7-day pediatrician summary copied!');
       } else {
-        showStatus('Could not access clipboard on this device.');
+        showStatus('Could not share or copy summary.');
       }
     }
   };
 
-  const handleToggleReminder = async (field: 'feedRemindersEnabled' | 'vitD3ReminderEnabled', next: boolean) => {
+  const handleToggleReminder = async (
+    field: 'feedRemindersEnabled' | 'vitD3ReminderEnabled',
+    next: boolean
+  ) => {
     if (Platform.OS === 'web') {
       updateSettings({ [field]: next });
       showStatus(
-        next
-          ? 'Preference saved! Scheduled push alerts run on iOS & Android (Expo Go).'
-          : 'Reminder turned off.'
+        next ? 'Preference saved! Alerts fire on iOS & Android.' : 'Reminder turned off.'
       );
       return;
     }
@@ -236,7 +346,7 @@ export function ProfileScreenBody() {
   const handleExportCsv = async () => {
     try {
       await exportFeedsCsv(feedLogs);
-      showStatus('CSV feeding log ready to share with your pediatrician!');
+      showStatus('CSV feeding log ready to share!');
     } catch (e) {
       showStatus(e instanceof Error ? e.message : 'CSV export failed.');
     }
@@ -281,407 +391,551 @@ export function ProfileScreenBody() {
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           contentContainerStyle={[styles.scrollContent, { paddingBottom: BottomTabInset + 56 }]}>
-        <View style={styles.inner}>
-          <View>
-            <ThemedText type="title">{t.settingsTitle}</ThemedText>
-            <ThemedText type="small" themeColor="textSecondary">
-              {t.settingsSubtitle}
-            </ThemedText>
-          </View>
-
-          {/* Language Selector */}
-          <Card style={styles.card}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <AppIcon name="globe" size={19} color={theme.primary} />
-              <ThemedText type="section">{t.languageTitle}</ThemedText>
-            </View>
-            <ThemedText type="caption" themeColor="textSecondary">
-              {t.languageSub}
-            </ThemedText>
-            <View style={styles.chipRow}>
-              {LANGUAGE_OPTIONS.map((lang) => (
-                <Chip
-                  key={lang.code}
-                  label={lang.code === 'en' ? 'English' : `${lang.nativeLabel} · ${lang.englishLabel}`}
-                  selected={settings.language === lang.code}
-                  onPress={() => {
-                    updateSettings({ language: lang.code });
-                    showStatus(`Language changed to ${lang.englishLabel}`);
-                  }}
-                  tone={lang.code === 'ta' ? 'veg' : 'primary'}
-                />
-              ))}
-            </View>
-          </Card>
-
-          {/* Profile Card */}
-          <Card style={styles.card}>
-            <View style={styles.rowBetween}>
-              <View style={styles.profileHead}>
-                <View style={[styles.avatar, { backgroundColor: theme.primarySoft }]}>
-                  <AppIcon name="baby" size={26} color={theme.primary} />
-                </View>
-                <View style={{ gap: 2 }}>
-                  <ThemedText type="section">{profile?.name ?? 'Baby'}</ThemedText>
-                  <ThemedText type="caption" themeColor="textSecondary">
-                    {age?.label ?? '--'} · Born {profile?.dob ?? '--'}
-                  </ThemedText>
-                </View>
-              </View>
-              {!editing ? (
-                <Button title="Edit" variant="secondary" size="sm" icon="edit" onPress={startEditing} />
-              ) : null}
+          <View style={styles.inner}>
+            <View>
+              <ThemedText type="title">
+                {pageTab === 'trends' ? 'Trends & Insights' : t.settingsTitle}
+              </ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">
+                {pageTab === 'trends'
+                  ? 'Feeding patterns, milk mix & growth charts'
+                  : t.settingsSubtitle}
+              </ThemedText>
             </View>
 
-            {!editing ? (
-              <View style={styles.badgeRow}>
-                <Badge label={`Feed: ${profile?.primaryFeedMode ?? 'mixed'}`} tone="primary" />
-                <Badge
-                  label={`Diet: ${profile?.dietPreference === 'veg' ? t.dietVeg : profile?.dietPreference === 'eggetarian' ? t.dietEgg : t.dietCombined}`}
-                  tone={profile?.dietPreference === 'veg' ? 'veg' : profile?.dietPreference === 'eggetarian' ? 'egg' : 'nonVeg'}
-                />
-                <Badge
-                  label={
-                    profile?.regionPreference === 'south_india'
-                      ? t.regionSouth
-                      : profile?.regionPreference === 'north_india'
-                        ? t.regionNorth
-                        : t.regionBoth
-                  }
-                  tone="info"
-                />
-                <Badge label={`Birth: ${profile?.birthWeightKg ?? 3} kg`} tone="neutral" />
+            <SegmentedTabs
+              items={[
+                { id: 'settings', label: 'Settings', icon: 'settings' },
+                { id: 'trends', label: 'Trends', icon: 'chart' },
+              ]}
+              selectedId={pageTab}
+              onSelect={setPageTab}
+            />
+
+            {pageTab === 'trends' ? (
+              <View style={{ gap: Spacing.three }}>
+                {insights.slice(0, 3).map((ins) => (
+                  <Card
+                    key={ins.id}
+                    tone={ins.tone === 'good' ? 'vegSoft' : ins.tone === 'gentle' ? 'eggSoft' : 'infoSoft'}
+                    style={styles.insightRow}>
+                    <AppIcon
+                      name={ins.tone === 'good' ? 'checkCircle' : ins.tone === 'gentle' ? 'warning' : 'info'}
+                      size={19}
+                      color={ins.tone === 'good' ? theme.vegText : ins.tone === 'gentle' ? theme.eggText : theme.infoText}
+                    />
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <ThemedText type="smallBold">{ins.title}</ThemedText>
+                      <ThemedText type="caption" themeColor="textSecondary">
+                        {ins.body}
+                      </ThemedText>
+                    </View>
+                  </Card>
+                ))}
+
+                <Card style={styles.card}>
+                  <View style={styles.rowBetween}>
+                    <ThemedText type="headline">{t.feedingTrend}</ThemedText>
+                    <View style={styles.chipRow}>
+                      <Chip label="7d" selected={chartDays === 7} onPress={() => setChartDays(7)} />
+                      <Chip label="14d" selected={chartDays === 14} onPress={() => setChartDays(14)} />
+                    </View>
+                  </View>
+                  <View style={styles.chipRow}>
+                    <Chip label="Feeds" selected={chartMetric === 'feedCount'} onPress={() => setChartMetric('feedCount')} />
+                    <Chip label={`Volume (${settings.volumeUnit})`} selected={chartMetric === 'volumeMl'} onPress={() => setChartMetric('volumeMl')} />
+                    <Chip label="Nursing" selected={chartMetric === 'nursingMins'} onPress={() => setChartMetric('nursingMins')} />
+                    <Chip label="Diapers" selected={chartMetric === 'wetDiapers'} onPress={() => setChartMetric('wetDiapers')} tone="info" />
+                  </View>
+                  <WeeklyBarChart
+                    data={chartSeries}
+                    metric={chartMetric}
+                    unitLabel={
+                      chartMetric === 'volumeMl'
+                        ? settings.volumeUnit
+                        : chartMetric === 'nursingMins'
+                          ? 'min'
+                          : chartMetric === 'wetDiapers'
+                            ? 'diapers'
+                            : 'feeds'
+                    }
+                  />
+                </Card>
+
+                <Card style={styles.card}>
+                  <ThemedText type="headline">{t.todayRhythm}</ThemedText>
+                  <TimingDotStrip points={todaySummary.todayHours} />
+                </Card>
+
+                <Card style={styles.card}>
+                  <ThemedText type="headline">{t.feedMixToday}</ThemedText>
+                  <FeedDonut
+                    breast={todaySummary.typeCounts.breast}
+                    expressed={todaySummary.typeCounts.expressed}
+                    formula={todaySummary.typeCounts.formula}
+                  />
+                </Card>
+
+                <Card style={styles.card}>
+                  <View style={styles.rowBetween}>
+                    <View>
+                      <ThemedText type="headline">{t.growthSnapshot}</ThemedText>
+                      <ThemedText type="caption" themeColor="textSecondary">
+                        {latestGrowth ? `${latestGrowth.weightKg.toFixed(2)} kg` : 'Tap Open to log weight'}
+                      </ThemedText>
+                    </View>
+                    <Button title="Open" variant="secondary" size="sm" onPress={() => router.push('/growth')} />
+                  </View>
+                  <GrowthSparkline entries={growthLogs.slice(-6)} height={110} />
+                </Card>
               </View>
             ) : (
-              <View style={styles.form}>
-                <ThemedText type="smallBold">Name</ThemedText>
-                <ClearableInput value={name} onChangeText={setName} placeholder="Baby name" />
-                <ThemedText type="smallBold">DOB (YYYY-MM-DD)</ThemedText>
-                <ClearableInput value={dob} onChangeText={setDob} placeholder="YYYY-MM-DD" />
-                <View style={styles.twoCol}>
-                  <View style={{ flex: 1, gap: 4 }}>
-                    <ThemedText type="smallBold">Birth wt (kg)</ThemedText>
-                    <ClearableInput value={birthWeight} onChangeText={setBirthWeight} keyboardType="decimal-pad" />
+              <>
+                {/* 1. Baby Profile FIRST (UX5) */}
+                <Card style={styles.card}>
+                  <View style={styles.rowBetween}>
+                    <View style={styles.profileHead}>
+                      <CuteBabyAvatar size={54} />
+                      <View style={{ gap: 2, flex: 1 }}>
+                        <ThemedText type="section">{profile?.name ?? 'Baby'}</ThemedText>
+                        <ThemedText type="caption" themeColor="textSecondary">
+                          {age?.label ?? '--'} · Born {profile?.dob ?? '--'}
+                        </ThemedText>
+                      </View>
+                    </View>
+                    {!editing ? (
+                      <Button title="Edit" variant="secondary" size="sm" icon="edit" onPress={startEditing} />
+                    ) : null}
                   </View>
-                  <View style={{ flex: 1, gap: 4 }}>
-                    <ThemedText type="smallBold">Target gap (min)</ThemedText>
-                    <ClearableInput
-                      value={intervalMins}
-                      onChangeText={setIntervalMins}
-                      placeholder="Auto"
-                      keyboardType="number-pad"
+
+                  {!editing ? (
+                    <View style={styles.badgeRow}>
+                      <Badge label={`Feed: ${profile?.primaryFeedMode ?? 'mixed'}`} tone="primary" />
+                      <Badge
+                        label={`Diet: ${profile?.dietPreference === 'veg' ? t.dietVeg : profile?.dietPreference === 'eggetarian' ? t.dietEgg : t.dietCombined}`}
+                        tone={profile?.dietPreference === 'veg' ? 'veg' : profile?.dietPreference === 'eggetarian' ? 'egg' : 'nonVeg'}
+                      />
+                      <Badge
+                        label={
+                          profile?.regionPreference === 'south_india'
+                            ? t.regionSouth
+                            : profile?.regionPreference === 'north_india'
+                              ? t.regionNorth
+                              : t.regionBoth
+                        }
+                        tone="info"
+                      />
+                      <Badge label={`Birth: ${profile?.birthWeightKg ?? 3} kg`} tone="neutral" />
+                    </View>
+                  ) : (
+                    <View style={styles.form}>
+                      <ThemedText type="smallBold">Name</ThemedText>
+                      <ClearableInput value={name} onChangeText={setName} placeholder="Baby name" />
+                      <ThemedText type="smallBold">DOB (YYYY-MM-DD)</ThemedText>
+                      <ClearableInput value={dob} onChangeText={setDob} placeholder="YYYY-MM-DD" />
+                      <View style={styles.twoCol}>
+                        <View style={{ flex: 1, gap: 4 }}>
+                          <ThemedText type="smallBold">Birth wt (kg)</ThemedText>
+                          <ClearableInput value={birthWeight} onChangeText={setBirthWeight} keyboardType="decimal-pad" />
+                        </View>
+                        <View style={{ flex: 1, gap: 4 }}>
+                          <ThemedText type="smallBold">Target gap (min)</ThemedText>
+                          <ClearableInput
+                            value={intervalMins}
+                            onChangeText={setIntervalMins}
+                            placeholder="Auto"
+                            keyboardType="number-pad"
+                          />
+                        </View>
+                      </View>
+                      <ThemedText type="smallBold">{t.regionTitle}</ThemedText>
+                      <View style={styles.chipRow}>
+                        <Chip label={t.regionSouth} selected={region === 'south_india'} onPress={() => setRegion('south_india')} tone="veg" />
+                        <Chip label={t.regionNorth} selected={region === 'north_india'} onPress={() => setRegion('north_india')} tone="egg" />
+                        <Chip label={t.regionBoth} selected={region === 'both'} onPress={() => setRegion('both')} />
+                      </View>
+                      <ThemedText type="smallBold">{t.dietTitle}</ThemedText>
+                      <View style={styles.chipRow}>
+                        <Chip label={t.dietVeg} selected={diet === 'veg'} onPress={() => setDiet('veg')} tone="veg" />
+                        <Chip label={t.dietEgg} selected={diet === 'eggetarian'} onPress={() => setDiet('eggetarian')} tone="egg" />
+                        <Chip label={t.dietCombined} selected={diet === 'non_veg'} onPress={() => setDiet('non_veg')} tone="nonVeg" />
+                      </View>
+                      <ThemedText type="smallBold">Primary Milk Mode</ThemedText>
+                      <View style={styles.chipRow}>
+                        <Chip label="Breast" selected={feedMode === 'breast'} onPress={() => setFeedMode('breast')} />
+                        <Chip label="Mixed" selected={feedMode === 'mixed'} onPress={() => setFeedMode('mixed')} />
+                        <Chip label="Expressed" selected={feedMode === 'expressed'} onPress={() => setFeedMode('expressed')} />
+                        <Chip label="Formula" selected={feedMode === 'formula'} onPress={() => setFeedMode('formula')} />
+                      </View>
+                      <View style={styles.twoCol}>
+                        <Button title="Cancel" variant="secondary" onPress={() => setEditing(false)} style={{ flex: 1 }} />
+                        <Button title="Save Changes" onPress={handleSaveProfile} style={{ flex: 1 }} />
+                      </View>
+                    </View>
+                  )}
+                </Card>
+
+                {/* Promoted Pediatrician Summary Share Card (M10) */}
+                <Button
+                  title="Share 7-Day Pediatrician Summary"
+                  icon="share"
+                  variant="veg"
+                  onPress={() => void handleShareDoctorSummary()}
+                />
+
+                {/* Quick Shortcuts to Growth & History */}
+                <View style={styles.twoCol}>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => router.push('/growth')}
+                    style={[styles.tile, { backgroundColor: theme.vegSoft }]}>
+                    <AppIcon name="scale" size={20} color={theme.vegText} />
+                    <ThemedText type="smallBold" style={{ color: theme.vegText }}>
+                      Growth Tracker
+                    </ThemedText>
+                    <ThemedText type="caption" themeColor="textSecondary">
+                      {growthLogs.length} entries
+                    </ThemedText>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => router.push('/history')}
+                    style={[styles.tile, { backgroundColor: theme.infoSoft }]}>
+                    <AppIcon name="calendar" size={20} color={theme.infoText} />
+                    <ThemedText type="smallBold" style={{ color: theme.infoText }}>
+                      Feed History
+                    </ThemedText>
+                    <ThemedText type="caption" themeColor="textSecondary">
+                      {feedLogs.length} feeds · {diaperLogs.length} diapers
+                    </ThemedText>
+                  </Pressable>
+                </View>
+
+                {/* Features & Appearance */}
+                <Card style={styles.card}>
+                  <ThemedText type="section">Comfort, Features & Guide</ThemedText>
+                  <View style={styles.switchRow}>
+                    <View style={{ flex: 1 }}>
+                      <ThemedText type="smallBold">Track Diaper Changes</ThemedText>
+                      <ThemedText type="caption" themeColor="textSecondary">
+                        Show wet & dirty counters on Home & Log
+                      </ThemedText>
+                    </View>
+                    <Switch
+                      value={settings.diaperTrackingEnabled !== false}
+                      onValueChange={(v) => {
+                        updateSettings({ diaperTrackingEnabled: v });
+                        showStatus(v ? 'Diaper logs enabled!' : 'Diaper logs hidden.');
+                      }}
+                      trackColor={{ false: theme.backgroundSelected, true: theme.info }}
+                      thumbColor={theme.surface}
                     />
                   </View>
-                </View>
-                <ThemedText type="smallBold">{t.regionTitle}</ThemedText>
-                <View style={styles.chipRow}>
-                  <Chip label={t.regionSouth} selected={region === 'south_india'} onPress={() => setRegion('south_india')} tone="veg" />
-                  <Chip label={t.regionNorth} selected={region === 'north_india'} onPress={() => setRegion('north_india')} tone="egg" />
-                  <Chip label={t.regionBoth} selected={region === 'both'} onPress={() => setRegion('both')} />
-                </View>
-                <ThemedText type="smallBold">{t.dietTitle}</ThemedText>
-                <View style={styles.chipRow}>
-                  <Chip label={t.dietVeg} selected={diet === 'veg'} onPress={() => setDiet('veg')} tone="veg" />
-                  <Chip label={t.dietEgg} selected={diet === 'eggetarian'} onPress={() => setDiet('eggetarian')} tone="egg" />
-                  <Chip label={t.dietCombined} selected={diet === 'non_veg'} onPress={() => setDiet('non_veg')} tone="nonVeg" />
-                </View>
-                <ThemedText type="smallBold">Primary Milk Mode</ThemedText>
-                <View style={styles.chipRow}>
-                  <Chip label="Breast" selected={feedMode === 'breast'} onPress={() => setFeedMode('breast')} />
-                  <Chip label="Mixed" selected={feedMode === 'mixed'} onPress={() => setFeedMode('mixed')} />
-                  <Chip label="Expressed" selected={feedMode === 'expressed'} onPress={() => setFeedMode('expressed')} />
-                  <Chip label="Formula" selected={feedMode === 'formula'} onPress={() => setFeedMode('formula')} />
-                </View>
-                <View style={styles.twoCol}>
-                  <Button title="Cancel" variant="secondary" onPress={() => setEditing(false)} style={{ flex: 1 }} />
-                  <Button title="Save Changes" onPress={handleSaveProfile} style={{ flex: 1 }} />
-                </View>
-              </View>
+                  <View style={styles.switchRow}>
+                    <View style={{ flex: 1 }}>
+                      <ThemedText type="smallBold">Track Vaccines (India · IAP)</ThemedText>
+                      <ThemedText type="caption" themeColor="textSecondary">
+                        Due dates & shot log ({Object.keys(vaccineRecords).length} logged)
+                      </ThemedText>
+                    </View>
+                    <Switch
+                      value={settings.vaccineTrackingEnabled !== false}
+                      onValueChange={(v) => {
+                        updateSettings({ vaccineTrackingEnabled: v });
+                        showStatus(v ? 'Vaccine logs enabled!' : 'Vaccine logs hidden.');
+                      }}
+                      trackColor={{ false: theme.backgroundSelected, true: theme.primary }}
+                      thumbColor={theme.surface}
+                    />
+                  </View>
+                  <View style={styles.twoCol}>
+                    <Button title="Vaccine Log" variant="secondary" icon="shield" size="sm" onPress={() => setShowVaccines(true)} style={{ flex: 1 }} />
+                    <Button title="Widgets (S/M/L)" variant="secondary" icon="chart" size="sm" onPress={() => setShowWidgetStudio(true)} style={{ flex: 1 }} />
+                  </View>
+                  <View style={styles.twoCol}>
+                    <Button title="Replay Tour" variant="secondary" icon="sparkles" size="sm" onPress={() => setShowTour(true)} style={{ flex: 1 }} />
+                    <Button title="Diaper Guide" variant="secondary" icon="book" size="sm" onPress={() => router.push('/guide/how-to-change-diaper')} style={{ flex: 1 }} />
+                  </View>
+                  <View style={styles.chipRow}>
+                    {(['system', 'day', 'night'] as ThemeMode[]).map((m) => (
+                      <Chip
+                        key={m}
+                        label={m === 'system' ? 'Auto' : m === 'day' ? 'Day Cream' : '3 AM Night'}
+                        icon={m === 'night' ? 'moon' : m === 'day' ? 'sun' : 'settings'}
+                        selected={settings.themeMode === m}
+                        onPress={() => updateSettings({ themeMode: m })}
+                      />
+                    ))}
+                  </View>
+                  <View style={styles.chipRow}>
+                    {(['ml', 'oz'] as VolumeUnit[]).map((u) => (
+                      <Chip
+                        key={u}
+                        label={u === 'ml' ? 'Milliliters (ml)' : 'Ounces (oz)'}
+                        selected={settings.volumeUnit === u}
+                        onPress={() => updateSettings({ volumeUnit: u })}
+                      />
+                    ))}
+                  </View>
+                </Card>
+
+                {/* Collapsible: Language */}
+                <Card style={styles.card}>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setOpenLanguage((v) => !v)}
+                    style={styles.collapseHeader}>
+                    <AppIcon name="globe" size={18} color={theme.primaryText} />
+                    <View style={{ flex: 1 }}>
+                      <ThemedText type="smallBold">{t.languageTitle}</ThemedText>
+                      <ThemedText type="caption" themeColor="textSecondary">
+                        {activeLang ? `${activeLang.nativeLabel} · ${activeLang.englishLabel}` : 'English'}
+                      </ThemedText>
+                    </View>
+                    <AppIcon name={openLanguage ? 'close' : 'chevronRight'} size={16} color={theme.textMuted} />
+                  </Pressable>
+                  {openLanguage ? (
+                    <View style={{ gap: Spacing.two }}>
+                      <ThemedText type="caption" themeColor="textSecondary">
+                        {t.languageSub}
+                      </ThemedText>
+                      <View style={styles.chipRow}>
+                        {LANGUAGE_OPTIONS.map((lang) => (
+                          <Chip
+                            key={lang.code}
+                            label={lang.code === 'en' ? 'English' : `${lang.nativeLabel} · ${lang.englishLabel}`}
+                            selected={settings.language === lang.code}
+                            onPress={() => {
+                              updateSettings({ language: lang.code });
+                              showStatus(`Language changed to ${lang.englishLabel}`);
+                            }}
+                            tone={lang.code === 'ta' ? 'veg' : 'primary'}
+                          />
+                        ))}
+                      </View>
+                    </View>
+                  ) : null}
+                </Card>
+
+                {/* Collapsible: Local Reminders */}
+                <Card style={styles.card}>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setOpenReminders((v) => !v)}
+                    style={styles.collapseHeader}>
+                    <AppIcon name="bell" size={18} color={theme.vegText} />
+                    <View style={{ flex: 1 }}>
+                      <ThemedText type="smallBold">Gentle Local Reminders</ThemedText>
+                      <ThemedText type="caption" themeColor="textSecondary">
+                        Feed: {settings.feedRemindersEnabled ? 'On' : 'Off'} · D3: {settings.vitD3ReminderEnabled ? 'On' : 'Off'}
+                      </ThemedText>
+                    </View>
+                    <AppIcon name={openReminders ? 'close' : 'chevronRight'} size={16} color={theme.textMuted} />
+                  </Pressable>
+                  {openReminders ? (
+                    <View style={{ gap: Spacing.three }}>
+                      <View style={styles.switchRow}>
+                        <View style={{ flex: 1 }}>
+                          <ThemedText type="smallBold">Next-feed cue reminder</ThemedText>
+                          <ThemedText type="caption" themeColor="textSecondary">
+                            Reschedules automatically after each feed
+                          </ThemedText>
+                        </View>
+                        <Switch
+                          value={settings.feedRemindersEnabled}
+                          onValueChange={(v) => void handleToggleReminder('feedRemindersEnabled', v)}
+                          trackColor={{ false: theme.backgroundSelected, true: theme.primary }}
+                          thumbColor={theme.surface}
+                        />
+                      </View>
+                      <View style={styles.switchRow}>
+                        <View style={{ flex: 1 }}>
+                          <ThemedText type="smallBold">Daily Vitamin D3 reminder</ThemedText>
+                          <ThemedText type="caption" themeColor="textSecondary">
+                            Every day at {String(settings.vitD3ReminderHour).padStart(2, '0')}:{String(settings.vitD3ReminderMinute).padStart(2, '0')}
+                          </ThemedText>
+                        </View>
+                        <Switch
+                          value={settings.vitD3ReminderEnabled}
+                          onValueChange={(v) => void handleToggleReminder('vitD3ReminderEnabled', v)}
+                          trackColor={{ false: theme.backgroundSelected, true: theme.veg }}
+                          thumbColor={theme.surface}
+                        />
+                      </View>
+                      <View style={styles.chipRow}>
+                        {[8, 9, 10, 18, 20].map((hr) => (
+                          <Chip
+                            key={hr}
+                            label={hr < 12 ? `${hr} AM` : hr === 12 ? '12 PM' : `${hr - 12} PM`}
+                            selected={settings.vitD3ReminderHour === hr}
+                            onPress={() => updateSettings({ vitD3ReminderHour: hr, vitD3ReminderMinute: 0 })}
+                            tone="veg"
+                          />
+                        ))}
+                      </View>
+                    </View>
+                  ) : null}
+                </Card>
+
+                {/* Collapsible: Advanced AI Setup (Gemini Key) */}
+                <Card style={styles.card}>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setOpenAiSetup((v) => !v)}
+                    style={styles.collapseHeader}>
+                    <AppIcon name="key" size={18} color={theme.lavenderText} />
+                    <View style={{ flex: 1 }}>
+                      <ThemedText type="smallBold">Advanced AI Setup</ThemedText>
+                      <ThemedText type="caption" themeColor="textSecondary">
+                        {settings.geminiModelId}
+                      </ThemedText>
+                    </View>
+                    <Badge label={keyBadgeLabel} tone={keyBadgeTone} />
+                    <AppIcon name={openAiSetup ? 'close' : 'chevronRight'} size={16} color={theme.textMuted} />
+                  </Pressable>
+                  {openAiSetup ? (
+                    <View style={{ gap: Spacing.two + 2 }}>
+                      <ThemedText type="caption" themeColor="textSecondary">
+                        {Platform.OS === 'web'
+                          ? 'Web note: Stored in browser localStorage (not hardware-encrypted like iOS/Android SecureStore). Free-tier Gemini API requests may be reviewed by Google under their free-tier policy — baby’s name is never sent.'
+                          : 'Stored encrypted in device SecureStore. Baby’s name is never sent. Free-tier Gemini requests follow Google AI Studio’s free-tier data policy.'}
+                      </ThemedText>
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => setShowKeySteps((v) => !v)}
+                        style={[styles.keyHelpToggle, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
+                        <AppIcon name="info" size={15} color={theme.infoText} />
+                        <ThemedText type="caption" style={{ flex: 1, fontWeight: '600', color: theme.infoText }}>
+                          {showKeySteps ? 'Hide 3-step setup guide' : 'How to get a free Gemini API key'}
+                        </ThemedText>
+                        <AppIcon name={showKeySteps ? 'close' : 'chevronRight'} size={15} color={theme.infoText} />
+                      </Pressable>
+                      {showKeySteps ? (
+                        <View style={[styles.keyStepsBox, { backgroundColor: theme.infoSoft }]}>
+                          <Pressable
+                            accessibilityRole="link"
+                            onPress={() => void Linking.openURL('https://aistudio.google.com/apikey')}>
+                            <ThemedText type="caption" style={{ color: theme.infoText, textDecorationLine: 'underline', fontWeight: '700' }}>
+                              1. Open aistudio.google.com/apikey ↗
+                            </ThemedText>
+                          </Pressable>
+                          <ThemedText type="caption">2. Tap “Create API key” and copy it.</ThemedText>
+                          <ThemedText type="caption">3. Paste below, tap Save Key, then Test Key.</ThemedText>
+                        </View>
+                      ) : null}
+
+                      <View style={styles.keyInputRow}>
+                        <ClearableInput
+                          value={apiKeyInput}
+                          onChangeText={setApiKeyInput}
+                          leadingIcon="key"
+                          placeholder={hasSavedUserKey ? 'Paste new key to replace' : 'AIza... (free Gemini key)'}
+                          secureTextEntry={!revealKey}
+                          autoCapitalize="none"
+                          autoCorrect={false}
+                          containerStyle={{ flex: 1 }}
+                        />
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={revealKey ? 'Hide key' : 'Show key'}
+                          hitSlop={6}
+                          onPress={() => setRevealKey((r) => !r)}
+                          style={[styles.eyeBtn, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
+                          <ThemedText type="caption" style={{ color: theme.textSecondary, fontWeight: '700' }}>
+                            {revealKey ? 'Hide' : 'Show'}
+                          </ThemedText>
+                        </Pressable>
+                      </View>
+                      <View style={styles.twoCol}>
+                        <Button title="Save Key" icon="check" size="sm" onPress={() => void handleSaveApiKey()} style={{ flex: 1 }} />
+                        <Button title="Test Key" variant="secondary" icon="sparkles" size="sm" loading={testingKey} onPress={() => void handleTestApiKey()} style={{ flex: 1 }} />
+                      </View>
+                      {hasSavedUserKey ? (
+                        <Button title="Remove Saved Key" variant="danger" size="sm" icon="trash" onPress={confirmRemoveApiKey} />
+                      ) : null}
+
+                      <ThemedText type="smallBold" style={{ marginTop: 4 }}>
+                        Free-Tier Model ID
+                      </ThemedText>
+                      <View style={styles.chipRow}>
+                        {RECOMMENDED_GEMINI_MODELS.map((m) => (
+                          <Chip
+                            key={m.id}
+                            label={m.id}
+                            selected={settings.geminiModelId === m.id}
+                            onPress={() => {
+                              setCustomModel(m.id);
+                              updateSettings({ geminiModelId: m.id });
+                            }}
+                          />
+                        ))}
+                      </View>
+                      <View style={styles.twoCol}>
+                        <ClearableInput
+                          value={customModel}
+                          onChangeText={setCustomModel}
+                          placeholder="Custom model id"
+                          autoCapitalize="none"
+                          containerStyle={{ flex: 1 }}
+                        />
+                        <Button
+                          title="Apply"
+                          variant="secondary"
+                          size="sm"
+                          onPress={() => {
+                            const cleaned = normalizeGeminiModelId(customModel);
+                            if (cleaned) {
+                              setCustomModel(cleaned);
+                              updateSettings({ geminiModelId: cleaned });
+                              showStatus(`Active model set to ${cleaned}`);
+                            }
+                          }}
+                        />
+                      </View>
+                    </View>
+                  ) : null}
+                </Card>
+
+                {/* Collapsible: Backup & Export */}
+                <Card style={styles.card}>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setOpenBackup((v) => !v)}
+                    style={styles.collapseHeader}>
+                    <AppIcon name="download" size={18} color={theme.infoText} />
+                    <View style={{ flex: 1 }}>
+                      <ThemedText type="smallBold">Backup, Export & Demo Data</ThemedText>
+                      <ThemedText type="caption" themeColor="textSecondary">
+                        100% local · JSON, CSV & reset options
+                      </ThemedText>
+                    </View>
+                    <AppIcon name={openBackup ? 'close' : 'chevronRight'} size={16} color={theme.textMuted} />
+                  </Pressable>
+                  {openBackup ? (
+                    <View style={{ gap: Spacing.two + 2 }}>
+                      <ThemedText type="caption" themeColor="textSecondary">
+                        All baby logs live strictly inside this phone. Export a backup before uninstalling or switching devices.
+                      </ThemedText>
+                      <View style={styles.twoCol}>
+                        <Button title="Export JSON" icon="download" variant="secondary" size="sm" onPress={() => void handleExportJson()} style={{ flex: 1 }} />
+                        <Button title="Export CSV" icon="share" variant="secondary" size="sm" onPress={() => void handleExportCsv()} style={{ flex: 1 }} />
+                      </View>
+                      <Button title="Import JSON Backup" icon="upload" variant="ghost" size="sm" onPress={() => void handleImport()} />
+                      <View style={styles.twoCol}>
+                        {settings.isDemoDataLoaded ? (
+                          <Button title="Clear Demo Data" variant="danger" size="sm" onPress={() => { clearDemoData(); showStatus('Demo logs cleared.'); }} style={{ flex: 1 }} />
+                        ) : (
+                          <Button title="Load 7d Demo Data" variant="secondary" size="sm" onPress={() => { loadDemoData(); showStatus('7 days of sample data loaded!'); }} style={{ flex: 1 }} />
+                        )}
+                        <Button title="Reset All" variant="danger" size="sm" icon="trash" onPress={confirmReset} style={{ flex: 1 }} />
+                      </View>
+                    </View>
+                  ) : null}
+                </Card>
+              </>
             )}
-          </Card>
-
-          {/* Shortcuts to Growth & History */}
-          <View style={styles.twoCol}>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => router.push('/growth')}
-              style={[styles.tile, { backgroundColor: theme.vegSoft }]}>
-              <AppIcon name="scale" size={20} color={theme.veg} />
-              <ThemedText type="smallBold" style={{ color: theme.veg }}>
-                Growth Tracker
-              </ThemedText>
-              <ThemedText type="caption" themeColor="textSecondary">
-                {growthLogs.length} entries
-              </ThemedText>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => router.push('/history')}
-              style={[styles.tile, { backgroundColor: theme.infoSoft }]}>
-              <AppIcon name="calendar" size={20} color={theme.info} />
-              <ThemedText type="smallBold" style={{ color: theme.info }}>
-                Feed History
-              </ThemedText>
-              <ThemedText type="caption" themeColor="textSecondary">
-                {feedLogs.length} feeds · {diaperLogs.length} diapers
-              </ThemedText>
-            </Pressable>
           </View>
-
-          {/* Appearance, Diaper Option & Guided Tour */}
-          <Card style={styles.card}>
-            <ThemedText type="section">Comfort, Features & Guide</ThemedText>
-            <View style={styles.switchRow}>
-              <View style={{ flex: 1 }}>
-                <ThemedText type="smallBold">Track Diaper Changes</ThemedText>
-                <ThemedText type="caption" themeColor="textSecondary">
-                  Show wet (pee) and dirty (poop) counters on Home & Log screens
-                </ThemedText>
-              </View>
-              <Switch
-                value={settings.diaperTrackingEnabled !== false}
-                onValueChange={(v) => {
-                  updateSettings({ diaperTrackingEnabled: v });
-                  showStatus(v ? 'Diaper logs enabled!' : 'Diaper logs hidden.');
-                }}
-                trackColor={{ true: theme.info }}
-              />
-            </View>
-            <View style={styles.switchRow}>
-              <View style={{ flex: 1 }}>
-                <ThemedText type="smallBold">Track Vaccines (India · IAP)</ThemedText>
-                <ThemedText type="caption" themeColor="textSecondary">
-                  High-priority due dates & immunization records ({Object.keys(vaccineRecords).length} logged)
-                </ThemedText>
-              </View>
-              <Switch
-                value={settings.vaccineTrackingEnabled !== false}
-                onValueChange={(v) => {
-                  updateSettings({ vaccineTrackingEnabled: v });
-                  showStatus(v ? 'Vaccine logs enabled!' : 'Vaccine logs hidden.');
-                }}
-                trackColor={{ true: theme.primary }}
-              />
-            </View>
-            <View style={styles.twoCol}>
-              <Button
-                title="Vaccine Log"
-                variant="secondary"
-                icon="shield"
-                size="sm"
-                onPress={() => setShowVaccines(true)}
-                style={{ flex: 1 }}
-              />
-              <Button
-                title="Widgets (S/M/L)"
-                variant="secondary"
-                icon="chart"
-                size="sm"
-                onPress={() => setShowWidgetStudio(true)}
-                style={{ flex: 1 }}
-              />
-            </View>
-            <View style={styles.twoCol}>
-              <Button
-                title="Replay App Tour"
-                variant="secondary"
-                icon="sparkles"
-                size="sm"
-                onPress={() => setShowTour(true)}
-                style={{ flex: 1 }}
-              />
-              <Button
-                title="Diaper Guide"
-                variant="secondary"
-                icon="book"
-                size="sm"
-                onPress={() => router.push('/guide/how-to-change-diaper')}
-                style={{ flex: 1 }}
-              />
-            </View>
-            <ThemedText type="caption" themeColor="textSecondary">
-              Switch to 3 AM Night Mode for soft low-glare feeding logs.
-            </ThemedText>
-            <View style={styles.chipRow}>
-              {(['system', 'day', 'night'] as ThemeMode[]).map((m) => (
-                <Chip
-                  key={m}
-                  label={m === 'system' ? 'Auto' : m === 'day' ? 'Day Cream' : '3 AM Night'}
-                  icon={m === 'night' ? 'moon' : m === 'day' ? 'sun' : 'settings'}
-                  selected={settings.themeMode === m}
-                  onPress={() => updateSettings({ themeMode: m })}
-                />
-              ))}
-            </View>
-            <View style={styles.chipRow}>
-              {(['ml', 'oz'] as VolumeUnit[]).map((u) => (
-                <Chip
-                  key={u}
-                  label={u === 'ml' ? 'Milliliters (ml)' : 'Ounces (oz)'}
-                  selected={settings.volumeUnit === u}
-                  onPress={() => updateSettings({ volumeUnit: u })}
-                />
-              ))}
-            </View>
-          </Card>
-
-          {/* Gemini Free-Tier AI Settings */}
-          <Card style={styles.card}>
-            <View style={styles.rowBetween}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <AppIcon name="key" size={19} color={theme.primary} />
-                <ThemedText type="section">Gemini AI Helper Key</ThemedText>
-              </View>
-              <Badge label={hasKey ? 'Connected' : 'Not set'} tone={hasKey ? 'veg' : 'egg'} />
-            </View>
-            <ThemedText type="caption" themeColor="textSecondary">
-              Stored encrypted on-device and never includes your baby’s name. Free tier keys can be created in under 1 minute.
-            </ThemedText>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setShowKeySteps((v) => !v)}
-              style={[styles.keyHelpToggle, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
-              <AppIcon name="info" size={15} color={theme.info} />
-              <ThemedText type="caption" style={{ flex: 1, fontWeight: '600', color: theme.info }}>
-                {showKeySteps ? 'Hide 3-step setup guide' : 'How to get a free Gemini API key (3 steps)'}
-              </ThemedText>
-              <AppIcon name={showKeySteps ? 'close' : 'chevronRight'} size={15} color={theme.info} />
-            </Pressable>
-            {showKeySteps ? (
-              <View style={[styles.keyStepsBox, { backgroundColor: theme.infoSoft }]}>
-                <ThemedText type="caption">1. Visit aistudio.google.com and sign in with Google.</ThemedText>
-                <ThemedText type="caption">2. Tap “Get API key” → “Create API key” and copy it.</ThemedText>
-                <ThemedText type="caption">3. Paste the key below, tap Save Key, then tap Test Key.</ThemedText>
-              </View>
-            ) : null}
-
-            <ClearableInput
-              value={apiKeyInput}
-              onChangeText={setApiKeyInput}
-              leadingIcon="key"
-              placeholder={hasKey ? 'Paste new key to replace saved key' : 'AIza... (paste free Gemini key)'}
-              secureTextEntry
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-            <View style={styles.twoCol}>
-              <Button title="Save Key" icon="check" size="sm" onPress={() => void handleSaveApiKey()} style={{ flex: 1 }} />
-              <Button title="Test Key" variant="secondary" icon="sparkles" size="sm" loading={testingKey} onPress={() => void handleTestApiKey()} style={{ flex: 1 }} />
-            </View>
-            {hasKey ? (
-              <Button title="Remove Saved Key" variant="danger" size="sm" icon="trash" onPress={() => void handleRemoveApiKey()} />
-            ) : null}
-
-            <ThemedText type="smallBold" style={{ marginTop: 4 }}>
-              Free-Tier Model ID
-            </ThemedText>
-            <View style={styles.chipRow}>
-              {RECOMMENDED_GEMINI_MODELS.map((m) => (
-                <Chip
-                  key={m.id}
-                  label={m.id}
-                  selected={settings.geminiModelId === m.id}
-                  onPress={() => {
-                    setCustomModel(m.id);
-                    updateSettings({ geminiModelId: m.id });
-                  }}
-                />
-              ))}
-            </View>
-            <View style={styles.twoCol}>
-              <ClearableInput
-                value={customModel}
-                onChangeText={setCustomModel}
-                placeholder="Custom model id"
-                autoCapitalize="none"
-                containerStyle={{ flex: 1 }}
-              />
-              <Button
-                title="Apply"
-                variant="secondary"
-                size="sm"
-                onPress={() => {
-                  if (customModel.trim()) {
-                    updateSettings({ geminiModelId: customModel.trim() });
-                    showStatus(`Active model set to ${customModel.trim()}`);
-                  }
-                }}
-              />
-            </View>
-          </Card>
-
-          {/* Local Reminders */}
-          <Card style={styles.card}>
-            <ThemedText type="section">Gentle Local Reminders</ThemedText>
-            <View style={styles.switchRow}>
-              <View style={{ flex: 1 }}>
-                <ThemedText type="smallBold">Next-feed cue reminder</ThemedText>
-                <ThemedText type="caption" themeColor="textSecondary">
-                  Reschedules automatically after you save a feed
-                </ThemedText>
-              </View>
-              <Switch
-                value={settings.feedRemindersEnabled}
-                onValueChange={(v) => void handleToggleReminder('feedRemindersEnabled', v)}
-                trackColor={{ true: theme.primary }}
-              />
-            </View>
-            <View style={styles.switchRow}>
-              <View style={{ flex: 1 }}>
-                <ThemedText type="smallBold">Daily Vitamin D3 reminder</ThemedText>
-                <ThemedText type="caption" themeColor="textSecondary">
-                  Every day at {String(settings.vitD3ReminderHour).padStart(2, '0')}:{String(settings.vitD3ReminderMinute).padStart(2, '0')}
-                </ThemedText>
-              </View>
-              <Switch
-                value={settings.vitD3ReminderEnabled}
-                onValueChange={(v) => void handleToggleReminder('vitD3ReminderEnabled', v)}
-                trackColor={{ true: theme.veg }}
-              />
-            </View>
-            <View style={styles.chipRow}>
-              {[8, 9, 10, 18, 20].map((hr) => (
-                <Chip
-                  key={hr}
-                  label={hr < 12 ? `${hr} AM` : hr === 12 ? '12 PM' : `${hr - 12} PM`}
-                  selected={settings.vitD3ReminderHour === hr}
-                  onPress={() => updateSettings({ vitD3ReminderHour: hr, vitD3ReminderMinute: 0 })}
-                  tone="veg"
-                />
-              ))}
-            </View>
-          </Card>
-
-          {/* Backup & Export */}
-          <Card style={styles.card}>
-            <ThemedText type="section">Pediatrician Summary & Backup</ThemedText>
-            <ThemedText type="caption" themeColor="textSecondary">
-              All baby logs live strictly inside this phone. Copy a 7-day visit summary, export JSON backup, or share CSV.
-            </ThemedText>
-            <Button
-              title="Copy 7-Day Pediatrician Summary"
-              icon="copy"
-              variant="veg"
-              size="sm"
-              onPress={() => void handleCopyDoctorSummary()}
-            />
-            <View style={styles.twoCol}>
-              <Button title="Export JSON" icon="download" variant="secondary" size="sm" onPress={() => void handleExportJson()} style={{ flex: 1 }} />
-              <Button title="Export CSV" icon="share" variant="secondary" size="sm" onPress={() => void handleExportCsv()} style={{ flex: 1 }} />
-            </View>
-            <Button title="Import JSON Backup" icon="upload" variant="ghost" size="sm" onPress={() => void handleImport()} />
-
-            <View style={styles.twoCol}>
-              {settings.isDemoDataLoaded ? (
-                <Button title="Clear Demo Data" variant="danger" size="sm" onPress={() => { clearDemoData(); showStatus('Demo logs cleared.'); }} style={{ flex: 1 }} />
-              ) : (
-                <Button title="Load 7d Demo Data" variant="secondary" size="sm" onPress={() => { loadDemoData(); showStatus('7 days of sample data loaded!'); }} style={{ flex: 1 }} />
-              )}
-              <Button title="Reset All" variant="danger" size="sm" icon="trash" onPress={confirmReset} style={{ flex: 1 }} />
-            </View>
-          </Card>
-        </View>
-      </ScrollView>
+        </ScrollView>
       </KeyboardScreen>
       <ToastBanner message={statusMsg} tone="info" onDismiss={() => setStatusMsg(null)} />
     </SafeAreaView>
@@ -691,19 +945,28 @@ export function ProfileScreenBody() {
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   scrollContent: { padding: Spacing.four, alignItems: 'center' },
-  inner: { width: '100%', maxWidth: MaxContentWidth, gap: Spacing.four },
-  statusRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  inner: { width: '100%', maxWidth: MaxContentWidth, gap: Spacing.three + 2 },
+  insightRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three,
+  },
   card: { gap: Spacing.three },
+  collapseHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three,
+    minHeight: 36,
+  },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two },
   profileHead: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three, flex: 1 },
-  avatar: { width: 50, height: 50, borderRadius: Radius.full, alignItems: 'center', justifyContent: 'center' },
   badgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
   form: { gap: Spacing.two },
   twoCol: { flexDirection: 'row', gap: Spacing.two, alignItems: 'center' },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
   tile: {
     flex: 1,
-    borderRadius: Radius.lg,
+    borderRadius: Radius.tile,
     borderCurve: 'continuous',
     padding: Spacing.four,
     gap: 4,
@@ -724,5 +987,18 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
     padding: Spacing.three,
     gap: 6,
+  },
+  keyInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
+  eyeBtn: {
+    height: 46,
+    paddingHorizontal: Spacing.three,
+    borderRadius: Radius.input,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

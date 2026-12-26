@@ -3,7 +3,8 @@ import type { FeedingGuideTopic, GuideCategory } from '@/types/models';
 export const GUIDE_CATEGORY_LABELS: Record<GuideCategory, string> = {
   where_to_feed: 'Where to Feed',
   how_to_feed: 'How to Feed',
-  utensils_hygiene: 'Paladai & Hygiene',
+  newborn_care: 'Diapering',
+  utensils_hygiene: 'Cup & Hygiene',
   cues_rhythm: 'Hunger Cues',
   myth_vs_fact: 'Myth vs. Fact',
   red_flags: 'Red Flags',
@@ -321,7 +322,7 @@ export const INDIAN_FEEDING_GUIDES: FeedingGuideTopic[] = [
   },
   {
     id: 'how-to-change-diaper',
-    category: 'how_to_feed',
+    category: 'newborn_care',
     title: 'How to Change a Diaper Safely & Comfortably',
     subtitle: 'Step-by-step cleaning, rash prevention, cord care & daily targets',
     icon: 'water',
@@ -330,8 +331,16 @@ export const INDIAN_FEEDING_GUIDES: FeedingGuideTopic[] = [
     maxAgeMonths: 48,
     readMinutes: 3,
     keyTakeaway:
-      'Always wipe from front to back, let the skin air-dry for a minute before closing the new diaper, and never leave baby unattended on an elevated surface.',
+      'Day 6+ goal: 6+ heavy wet diapers every 24h shows good milk intake. Always wipe front to back, air-dry briefly, and keep one hand on baby.',
     sections: [
+      {
+        heading: 'Daily Wet Diaper Target (Quick Check)',
+        bullets: [
+          'Day 1: At least 1 wet diaper and dark sticky first stool.',
+          'Days 2–5: Roughly 1 extra wet diaper per day of life (2 on day 2, 3 on day 3, etc.), stool turning greenish-brown to yellow.',
+          'Day 6 to 6 months: 6 or more heavy wet (pee) diapers in 24 hours reassures you milk intake is good. Dirty (poop) count can range from 3–4 times a day to once every few days in breastfed babies.',
+        ],
+      },
       {
         heading: '1. Prepare Everything Before Unfastening',
         bullets: [
@@ -359,17 +368,9 @@ export const INDIAN_FEEDING_GUIDES: FeedingGuideTopic[] = [
         ],
       },
       {
-        heading: '4. How Many Diapers Should Baby Have Per Day?',
+        heading: '4. When to Call Your Pediatrician',
         bullets: [
-          'Day 1: At least 1 wet diaper and dark sticky first stool.',
-          'Days 2–5: Roughly 1 extra wet diaper per day of life (2 on day 2, 3 on day 3, etc.), stool turning greenish-brown to yellow.',
-          'Day 6 to 6 months: 6 or more heavy wet (pee) diapers in 24 hours is the best reassuring sign of good milk intake. Dirty (poop) count can vary from 3–4 times a day to once every few days in breastfed babies.',
           'Change every 2–3 hours during the day, and promptly after any dirty diaper to avoid rashes.',
-        ],
-      },
-      {
-        heading: '5. When to Call Your Pediatrician',
-        bullets: [
           'Fewer than 6 heavy wet diapers in 24 hours after day 6, dark strong-smelling urine, or dry lips.',
           'Bright red spreading rash with tiny blisters or bleeding that does not improve after 2–3 days.',
           'White/pale chalky stool, black tarry stool after the newborn week, or visible blood in stool.',

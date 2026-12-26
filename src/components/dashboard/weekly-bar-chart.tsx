@@ -55,8 +55,8 @@ export function WeeklyBarChart({
               label={d.label}
               centerX={idx * slotW + slotW / 2}
               chartBottom={chartBottom}
-              fill={val > 0 ? (isToday ? barColor : `${barColor}AA`) : theme.border}
-              labelColor={isToday ? theme.text : theme.textMuted}
+              fill={val > 0 ? (isToday ? barColor : `${barColor}CC`) : theme.border}
+              labelColor={isToday ? theme.text : theme.textSecondary}
               valColor={theme.textSecondary}
               showValue={data.length <= 7 && val > 0}
             />
@@ -104,8 +104,8 @@ function ReactFragmentBar({
           x={centerX}
           y={Math.max(11, y - 5)}
           fill={valColor}
-          fontSize="9"
-          fontWeight="600"
+          fontSize="10"
+          fontWeight="700"
           textAnchor="middle">
           {Math.round(val)}
         </SvgText>

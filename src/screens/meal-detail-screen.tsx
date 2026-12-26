@@ -1,7 +1,8 @@
+import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { Stack, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 
 import { AppIcon } from '@/components/app-icon';
@@ -25,7 +26,7 @@ import type { FoodPreference, FoodReaction } from '@/types/models';
 export function MealDetailScreenBody({ foodId }: { foodId: string }) {
   const theme = useTheme();
   const router = useRouter();
-  const { triedFoods, updateTriedFood, logMeal } = useApp();
+  const { triedFoods, updateTriedFood, logMeal, removeMealLog, queueChatPrompt } = useApp();
   const food = getFoodById(foodId);
 
   const existing = food ? triedFoods[food.id] : undefined;
@@ -36,14 +37,31 @@ export function MealDetailScreenBody({ foodId }: { foodId: string }) {
   const [checkedSteps, setCheckedSteps] = useState<Record<number, boolean>>({});
   const [cookTimerSecs, setCookTimerSecs] = useState<number>(0);
   const [cookRunning, setCookRunning] = useState<boolean>(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [safetyExpanded, setSafetyExpanded] = useState<boolean>(!!food?.avoidUnder12m);
+  const [nutritionExpanded, setNutritionExpanded] = useState<boolean>(false);
+  const [toast, setToast] = useState<{ message: string; undo?: () => void } | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  const flash = (message: string, undo?: () => void) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToast({ message, undo });
+    toastTimerRef.current = setTimeout(() => setToast(null), 3200);
+  };
 
   useEffect(() => {
     if (!cookRunning) return;
     if (cookTimerSecs <= 0) {
       setCookRunning(false);
-      setToast('Cooking timer finished! Check texture & cool slightly before serving.');
-      setTimeout(() => setToast(null), 3500);
+      if (Platform.OS !== 'web') {
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+      }
+      flash('Cooking timer finished! Check texture & cool slightly before serving.');
       return;
     }
     const id = setInterval(() => setCookTimerSecs((s) => Math.max(0, s - 1)), 1000);
@@ -66,7 +84,7 @@ export function MealDetailScreenBody({ foodId }: { foodId: string }) {
   const dietTone =
     food.dietType === 'veg' ? 'veg' : food.dietType === 'eggetarian' ? 'egg' : 'nonVeg';
   const dietLabel =
-    food.dietType === 'veg' ? 'VEGETARIAN' : food.dietType === 'eggetarian' ? 'EGGETARIAN' : 'NON-VEGETARIAN';
+    food.dietType === 'veg' ? 'Veg' : food.dietType === 'eggetarian' ? 'Egg' : 'Non-Veg';
 
   const n = food.nutrition;
   const macroRows = [
@@ -88,11 +106,6 @@ export function MealDetailScreenBody({ foodId }: { foodId: string }) {
     { label: 'Folate (B9)', value: `${n.folateMcg} mcg` },
   ];
 
-  const flash = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 2600);
-  };
-
   const handleSaveTrial = () => {
     updateTriedFood({
       foodId: food.id,
@@ -105,6 +118,13 @@ export function MealDetailScreenBody({ foodId }: { foodId: string }) {
     flash('Saved to 3-day new-food tracker!');
   };
 
+  const handleAskAboutDish = () => {
+    queueChatPrompt(
+      `Tell me briefly how to customize "${food.name}" (${dietLabel}, ${food.minAgeMonths}–${food.maxAgeMonths}m) for my baby's age, safe texture, and one nutrient-boosting add-in.`
+    );
+    router.push('/chat');
+  };
+
   return (
     <View style={{ flex: 1, backgroundColor: theme.background }}>
       <KeyboardScreen offset={80}>
@@ -114,317 +134,413 @@ export function MealDetailScreenBody({ foodId }: { foodId: string }) {
           keyboardDismissMode="on-drag"
           style={{ backgroundColor: theme.background }}
           contentContainerStyle={styles.scrollContent}>
-      <Stack.Screen options={{ title: food.isMomRecoveryFood ? 'Mom Diet' : 'Nutrition & Recipe' }} />
-      <View style={styles.inner}>
-        <View style={styles.badges}>
-          <Badge label={dietLabel} tone={dietTone} />
-          <Badge label={food.regionTag} tone="neutral" />
-          <Badge label={TEXTURE_LABELS[food.texture]} tone="info" />
-          {food.isMomRecoveryFood ? <Badge label="For Lactating Mom" tone="primary" /> : null}
-        </View>
-
-        <Animated.View entering={FadeInDown.duration(260)} style={styles.heroWrap}>
-          <Image
-            source={getMealImageSource(food)}
-            contentFit="cover"
-            transition={250}
-            style={[styles.heroImage, { backgroundColor: theme.backgroundElement }]}
-          />
-          <ThemedText type="caption" themeColor="textMuted" style={styles.heroCaption}>
-            {getMealPrepImageCaption(food)}
-          </ThemedText>
-        </Animated.View>
-
-        <View style={{ gap: 4 }}>
-          <ThemedText type="title">{food.name}</ThemedText>
-          <ThemedText type="default" themeColor="textSecondary">
-            {food.localNames} · {food.servingSize}
-          </ThemedText>
-          <ThemedText type="caption" themeColor="textMuted">
-            Best for: {food.mealSlots.map((s) => MEAL_SLOT_LABELS[s]).join(', ')} · Stage{' '}
-            {food.minAgeMonths}–{food.maxAgeMonths} months
-          </ThemedText>
-        </View>
-
-        {!food.isMomRecoveryFood ? (
-          <Button
-            title="Log as Fed Today"
-            icon="checkCircle"
-            onPress={() => {
-              logMeal(food.id, food.mealSlots[0] ?? 'lunch');
-              flash(`Logged ${food.name} for today!`);
-            }}
-          />
-        ) : null}
-
-        {/* Safety & Allergens */}
-        <Card tone={food.avoidUnder12m ? 'dangerSoft' : 'eggSoft'} style={styles.card}>
-          <View style={styles.rowIcon}>
-            <AppIcon
-              name={food.avoidUnder12m ? 'warning' : 'shield'}
-              size={19}
-              color={food.avoidUnder12m ? theme.danger : theme.egg}
-            />
-            <ThemedText type="headline">Safety & Texture Notes</ThemedText>
-          </View>
-          <ThemedText type="small">{food.chokingSafetyNote}</ThemedText>
-          {food.avoidUnder12m ? (
-            <ThemedText type="smallBold" style={{ color: theme.danger }}>
-              Under 12m reminder: {food.avoidUnder12m}
-            </ThemedText>
-          ) : null}
-          <View style={styles.badges}>
-            {food.allergens.length === 0 ? (
-              <Badge label="No top common allergens" tone="veg" />
-            ) : (
-              food.allergens.map((a) => (
-                <Badge key={a} label={`Allergen: ${ALLERGEN_LABELS[a] ?? a}`} tone="danger" />
-              ))
-            )}
-          </View>
-        </Card>
-
-        {/* Full Nutrition Table */}
-        <Card style={styles.card}>
-          <ThemedText type="section">Full Nutrition Breakdown</ThemedText>
-          <ThemedText type="caption" themeColor="textMuted">
-            Approximate per serving ({food.servingSize}) · Based on ICMR-NIN Indian Food estimates
-          </ThemedText>
-
-          <ThemedText type="smallBold" style={{ marginTop: 4 }}>
-            Macronutrients
-          </ThemedText>
-          {macroRows.map((r) => (
-            <View key={r.label} style={[styles.nutRow, { borderBottomColor: theme.border }]}>
-              <ThemedText type="small" themeColor="textSecondary">
-                {r.label}
-              </ThemedText>
-              <ThemedText selectable type="smallBold" style={{ fontVariant: ['tabular-nums'] }}>
-                {r.value}
-              </ThemedText>
-            </View>
-          ))}
-
-          <ThemedText type="smallBold" style={{ marginTop: Spacing.two }}>
-            Vitamins & Minerals
-          </ThemedText>
-          {microRows.map((r) => (
-            <View key={r.label} style={[styles.nutRow, { borderBottomColor: theme.border }]}>
-              <ThemedText type="small" themeColor="textSecondary">
-                {r.label}
-              </ThemedText>
-              <ThemedText selectable type="smallBold" style={{ fontVariant: ['tabular-nums'] }}>
-                {r.value}
-              </ThemedText>
-            </View>
-          ))}
-
-          <Card tone="infoSoft" style={{ marginTop: Spacing.two }}>
-            <ThemedText type="caption" style={{ color: theme.info, fontWeight: '700' }}>
-              OMEGA-3 & KEY NOTE
-            </ThemedText>
-            <ThemedText type="small">{n.omega3Note}</ThemedText>
-          </Card>
-        </Card>
-
-        {/* Ingredients & Interactive Cooking Steps */}
-        <Card style={styles.card}>
-          <ThemedText type="section">Ingredients</ThemedText>
-          {food.ingredients.map((ing) => (
-            <View key={ing} style={styles.stepRow}>
-              <AppIcon name="check" size={16} color={theme.veg} />
-              <ThemedText type="default" style={{ flex: 1 }}>
-                {ing}
-              </ThemedText>
-            </View>
-          ))}
-
-          <View style={[styles.prepHeader, { marginTop: Spacing.two }]}>
-            <View style={{ flex: 1 }}>
-              <ThemedText type="section">Interactive Cooking Steps</ThemedText>
-              <ThemedText type="caption" themeColor="textSecondary">
-                Tap each step to check it off as you cook
-              </ThemedText>
-            </View>
-            {Object.values(checkedSteps).some(Boolean) ? (
-              <Pressable onPress={() => setCheckedSteps({})}>
-                <ThemedText type="caption" style={{ color: theme.primary, fontWeight: '700' }}>
-                  Reset
-                </ThemedText>
-              </Pressable>
-            ) : null}
-          </View>
-
-          {(() => {
-            const doneCount = food.prepSteps.filter((_, i) => checkedSteps[i]).length;
-            const pct = Math.round((doneCount / Math.max(1, food.prepSteps.length)) * 100);
-            return (
-              <View style={{ gap: 4 }}>
-                <View style={styles.prepHeader}>
-                  <ThemedText type="caption" themeColor="textMuted">
-                    Progress: {doneCount} / {food.prepSteps.length} steps
-                  </ThemedText>
-                  <ThemedText type="caption" style={{ color: pct === 100 ? theme.veg : theme.primary, fontWeight: '700' }}>
-                    {pct === 100 ? 'Ready to cool & serve!' : `${pct}%`}
-                  </ThemedText>
-                </View>
-                <View style={[styles.progressTrack, { backgroundColor: theme.backgroundElement }]}>
-                  <View
-                    style={{
-                      width: `${pct}%`,
-                      height: '100%',
-                      backgroundColor: pct === 100 ? theme.veg : theme.primary,
-                      borderRadius: Radius.full,
-                    }}
-                  />
+          <Stack.Screen options={{ title: food.isMomRecoveryFood ? 'Mom Diet' : 'Recipe & Nutrition' }} />
+          <View style={styles.inner}>
+            {/* Full-Bleed Rounded Hero Photo with Floating Diet & Age Pills */}
+            <Animated.View entering={FadeInDown.duration(260)} style={styles.heroWrap}>
+              <View style={styles.heroImageBox}>
+                <Image
+                  source={getMealImageSource(food)}
+                  contentFit="cover"
+                  transition={250}
+                  style={[styles.heroImage, { backgroundColor: theme.backgroundElement }]}
+                />
+                <View style={styles.heroTopPills}>
+                  <Badge label={dietLabel} tone={dietTone} />
+                  <Badge label={`${food.minAgeMonths}–${food.maxAgeMonths}m`} tone="neutral" />
+                  <Badge label={TEXTURE_LABELS[food.texture]} tone="info" />
                 </View>
               </View>
-            );
-          })()}
+              <ThemedText type="caption" themeColor="textMuted" style={styles.heroCaption}>
+                {getMealPrepImageCaption(food)}
+              </ThemedText>
+            </Animated.View>
 
-          {food.prepSteps.map((st, idx) => {
-            const done = !!checkedSteps[idx];
-            return (
+            {/* Title + Primary Actions */}
+            <View style={{ gap: 6 }}>
+              <ThemedText type="title">{food.name}</ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">
+                {food.localNames} · {food.servingSize} · {food.regionTag}
+              </ThemedText>
+              <ThemedText type="caption" themeColor="textMuted">
+                Best for: {food.mealSlots.map((s) => MEAL_SLOT_LABELS[s]).join(', ')}
+              </ThemedText>
+            </View>
+
+            <View style={styles.actionRow}>
+              {!food.isMomRecoveryFood ? (
+                <Button
+                  title="Log as Fed Today"
+                  icon="checkCircle"
+                  onPress={() => {
+                    const logged = logMeal(food.id, food.mealSlots[0] ?? 'lunch');
+                    flash(`Logged ${food.name}!`, () => removeMealLog(logged.id));
+                  }}
+                  style={{ flex: 1 }}
+                />
+              ) : null}
+              <Button
+                title="Ask AI"
+                variant="secondary"
+                icon="sparkles"
+                onPress={handleAskAboutDish}
+                style={food.isMomRecoveryFood ? { flex: 1 } : undefined}
+              />
+            </View>
+
+            {/* Slim Collapsible Safety Strip (expanded automatically if avoidUnder12m applies) */}
+            <Card tone={food.avoidUnder12m ? 'dangerSoft' : 'eggSoft'} style={styles.card}>
               <Pressable
-                key={st}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: done }}
-                onPress={() => setCheckedSteps((prev) => ({ ...prev, [idx]: !prev[idx] }))}
-                style={[
-                  styles.checkStepRow,
-                  {
-                    backgroundColor: done ? theme.vegSoft : theme.backgroundElement,
-                    borderColor: done ? theme.veg : theme.border,
-                  },
-                ]}>
-                <View
-                  style={[
-                    styles.stepBadge,
-                    { backgroundColor: done ? theme.veg : theme.primary },
-                  ]}>
-                  {done ? (
-                    <AppIcon name="check" size={13} color={theme.onTint} />
-                  ) : (
-                    <ThemedText type="caption" style={{ color: theme.onTint, fontWeight: '700' }}>
-                      {idx + 1}
-                    </ThemedText>
-                  )}
-                </View>
+                accessibilityRole="button"
+                onPress={() => setSafetyExpanded((v) => !v)}
+                style={styles.collapseHeader}>
+                <AppIcon
+                  name={food.avoidUnder12m ? 'warning' : 'shield'}
+                  size={18}
+                  color={food.avoidUnder12m ? theme.dangerText : theme.eggText}
+                />
                 <ThemedText
-                  type="default"
+                  type="smallBold"
                   style={{
                     flex: 1,
-                    textDecorationLine: done ? 'line-through' : 'none',
-                    opacity: done ? 0.65 : 1,
+                    color: food.avoidUnder12m ? theme.dangerText : theme.eggText,
                   }}>
-                  {st}
+                  {food.avoidUnder12m
+                    ? 'Under 12m safety note'
+                    : food.allergens.length > 0
+                      ? `Allergens: ${food.allergens.map((a) => ALLERGEN_LABELS[a] ?? a).join(', ')}`
+                      : 'Safe texture & no top allergens'}
                 </ThemedText>
+                <AppIcon
+                  name={safetyExpanded ? 'close' : 'chevronRight'}
+                  size={16}
+                  color={food.avoidUnder12m ? theme.dangerText : theme.eggText}
+                />
               </Pressable>
-            );
-          })}
+              {safetyExpanded ? (
+                <View style={{ gap: Spacing.two, marginTop: 4 }}>
+                  <ThemedText type="small">{food.chokingSafetyNote}</ThemedText>
+                  {food.avoidUnder12m ? (
+                    <ThemedText type="smallBold" style={{ color: theme.dangerText }}>
+                      Under 12m reminder: {food.avoidUnder12m}
+                    </ThemedText>
+                  ) : null}
+                  <View style={styles.badges}>
+                    {food.allergens.length === 0 ? (
+                      <Badge label="No top common allergens" tone="veg" />
+                    ) : (
+                      food.allergens.map((a) => (
+                        <Badge key={a} label={ALLERGEN_LABELS[a] ?? a} tone="danger" />
+                      ))
+                    )}
+                  </View>
+                </View>
+              ) : null}
+            </Card>
 
-          {/* Optional Simple Cooking Timer */}
-          <View style={[styles.timerBox, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
-            <View style={styles.prepHeader}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <AppIcon name="clock" size={16} color={theme.primary} />
-                <ThemedText type="smallBold">Quick Cooking Timer</ThemedText>
+            {/* Ingredients, Interactive Cooking Steps & Timer */}
+            <Card style={styles.card}>
+              <ThemedText type="section">Ingredients</ThemedText>
+              {food.ingredients.map((ing) => (
+                <View key={ing} style={styles.stepRow}>
+                  <AppIcon name="check" size={16} color={theme.vegText} />
+                  <ThemedText type="default" style={{ flex: 1 }}>
+                    {ing}
+                  </ThemedText>
+                </View>
+              ))}
+
+              <View style={[styles.prepHeader, { marginTop: Spacing.two }]}>
+                <View style={{ flex: 1 }}>
+                  <ThemedText type="section">Cooking Steps</ThemedText>
+                  <ThemedText type="caption" themeColor="textSecondary">
+                    Tap each step to check off as you cook
+                  </ThemedText>
+                </View>
+                {Object.values(checkedSteps).some(Boolean) ? (
+                  <Pressable hitSlop={8} onPress={() => setCheckedSteps({})}>
+                    <ThemedText type="caption" style={{ color: theme.primaryText, fontWeight: '700' }}>
+                      Reset
+                    </ThemedText>
+                  </Pressable>
+                ) : null}
               </View>
-              <ThemedText type="headline" style={{ fontVariant: ['tabular-nums'], color: cookRunning ? theme.primary : theme.text }}>
-                {`${Math.floor(cookTimerSecs / 60)}:${String(cookTimerSecs % 60).padStart(2, '0')}`}
+
+              {(() => {
+                const doneCount = food.prepSteps.filter((_, i) => checkedSteps[i]).length;
+                const pct = Math.round((doneCount / Math.max(1, food.prepSteps.length)) * 100);
+                return (
+                  <View style={{ gap: 4 }}>
+                    <View style={styles.prepHeader}>
+                      <ThemedText type="caption" themeColor="textMuted">
+                        Progress: {doneCount} / {food.prepSteps.length} steps
+                      </ThemedText>
+                      <ThemedText
+                        type="caption"
+                        style={{
+                          color: pct === 100 ? theme.vegText : theme.primaryText,
+                          fontWeight: '700',
+                        }}>
+                        {pct === 100 ? 'Ready to cool & serve!' : `${pct}%`}
+                      </ThemedText>
+                    </View>
+                    <View style={[styles.progressTrack, { backgroundColor: theme.backgroundElement }]}>
+                      <View
+                        style={{
+                          width: `${pct}%`,
+                          height: '100%',
+                          backgroundColor: pct === 100 ? theme.veg : theme.primary,
+                          borderRadius: Radius.full,
+                        }}
+                      />
+                    </View>
+                  </View>
+                );
+              })()}
+
+              {food.prepSteps.map((st, idx) => {
+                const done = !!checkedSteps[idx];
+                return (
+                  <Pressable
+                    key={st}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: done }}
+                    onPress={() => setCheckedSteps((prev) => ({ ...prev, [idx]: !prev[idx] }))}
+                    style={[
+                      styles.checkStepRow,
+                      {
+                        backgroundColor: done ? theme.vegSoft : theme.backgroundElement,
+                        borderColor: done ? theme.veg : theme.border,
+                      },
+                    ]}>
+                    <View
+                      style={[
+                        styles.stepBadge,
+                        { backgroundColor: done ? theme.veg : theme.primary },
+                      ]}>
+                      {done ? (
+                        <AppIcon name="check" size={13} color={theme.onTint} />
+                      ) : (
+                        <ThemedText type="caption" style={{ color: theme.onTint, fontWeight: '700' }}>
+                          {idx + 1}
+                        </ThemedText>
+                      )}
+                    </View>
+                    <ThemedText
+                      type="default"
+                      style={{
+                        flex: 1,
+                        textDecorationLine: done ? 'line-through' : 'none',
+                        opacity: done ? 0.65 : 1,
+                      }}>
+                      {st}
+                    </ThemedText>
+                  </Pressable>
+                );
+              })}
+
+              {/* Cooking Timer */}
+              <View
+                style={[
+                  styles.timerBox,
+                  { backgroundColor: theme.backgroundElement, borderColor: theme.border },
+                ]}>
+                <View style={styles.prepHeader}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <AppIcon name="clock" size={16} color={theme.primaryText} />
+                    <ThemedText type="smallBold">Cooking Timer</ThemedText>
+                  </View>
+                  <ThemedText
+                    type="headline"
+                    style={{
+                      fontVariant: ['tabular-nums'],
+                      color: cookRunning ? theme.primaryText : theme.text,
+                    }}>
+                    {`${Math.floor(cookTimerSecs / 60)}:${String(cookTimerSecs % 60).padStart(2, '0')}`}
+                  </ThemedText>
+                </View>
+                <View style={styles.badges}>
+                  {[5, 10, 15].map((m) => (
+                    <Chip
+                      key={m}
+                      label={`${m} min`}
+                      selected={false}
+                      onPress={() => {
+                        setCookTimerSecs(m * 60);
+                        setCookRunning(true);
+                      }}
+                    />
+                  ))}
+                  {cookTimerSecs > 0 ? (
+                    <Chip
+                      label={cookRunning ? 'Pause' : 'Resume'}
+                      selected={cookRunning}
+                      tone="veg"
+                      onPress={() => setCookRunning((r) => !r)}
+                    />
+                  ) : null}
+                  {cookTimerSecs > 0 ? (
+                    <Chip
+                      label="Clear"
+                      selected={false}
+                      tone="nonVeg"
+                      onPress={() => {
+                        setCookRunning(false);
+                        setCookTimerSecs(0);
+                      }}
+                    />
+                  ) : null}
+                </View>
+              </View>
+            </Card>
+
+            {/* Compact Macro Tiles + Expandable 14-Row ICMR-NIN Table */}
+            <Card style={styles.card}>
+              <ThemedText type="section">Nutrition Snapshot</ThemedText>
+              <ThemedText type="caption" themeColor="textMuted">
+                Per serving ({food.servingSize}) · ICMR-NIN estimates
               </ThemedText>
-            </View>
-            <View style={styles.badges}>
-              {[5, 10, 15].map((m) => (
-                <Chip
-                  key={m}
-                  label={`${m} min`}
-                  selected={false}
-                  onPress={() => {
-                    setCookTimerSecs(m * 60);
-                    setCookRunning(true);
-                  }}
+              <View style={styles.macroGrid}>
+                <MacroTile label="Energy" value={`${n.caloriesKcal}`} unit="kcal" tint={theme.primarySoft} textTint={theme.primaryText} />
+                <MacroTile label="Protein" value={`${n.proteinG}`} unit="g" tint={theme.vegSoft} textTint={theme.vegText} />
+                <MacroTile label="Iron" value={`${n.ironMg}`} unit="mg" tint={theme.nonVegSoft} textTint={theme.nonVegText} />
+                <MacroTile label="Calcium" value={`${n.calciumMg}`} unit="mg" tint={theme.infoSoft} textTint={theme.infoText} />
+              </View>
+
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setNutritionExpanded((v) => !v)}
+                style={[styles.expandRow, { backgroundColor: theme.backgroundElement }]}>
+                <ThemedText type="smallBold" style={{ color: theme.primaryText }}>
+                  {nutritionExpanded ? 'Hide full 14-nutrient table' : 'View full 14-nutrient table'}
+                </ThemedText>
+                <AppIcon
+                  name={nutritionExpanded ? 'close' : 'chevronRight'}
+                  size={15}
+                  color={theme.primaryText}
                 />
-              ))}
-              {cookTimerSecs > 0 ? (
-                <Chip
-                  label={cookRunning ? 'Pause' : 'Resume'}
-                  selected={cookRunning}
-                  tone="veg"
-                  onPress={() => setCookRunning((r) => !r)}
-                />
+              </Pressable>
+
+              {nutritionExpanded ? (
+                <View style={{ gap: 6, marginTop: 4 }}>
+                  <ThemedText type="smallBold">Macronutrients</ThemedText>
+                  {macroRows.map((r) => (
+                    <View key={r.label} style={[styles.nutRow, { borderBottomColor: theme.border }]}>
+                      <ThemedText type="small" themeColor="textSecondary">
+                        {r.label}
+                      </ThemedText>
+                      <ThemedText selectable type="smallBold" style={{ fontVariant: ['tabular-nums'] }}>
+                        {r.value}
+                      </ThemedText>
+                    </View>
+                  ))}
+
+                  <ThemedText type="smallBold" style={{ marginTop: Spacing.two }}>
+                    Vitamins & Minerals
+                  </ThemedText>
+                  {microRows.map((r) => (
+                    <View key={r.label} style={[styles.nutRow, { borderBottomColor: theme.border }]}>
+                      <ThemedText type="small" themeColor="textSecondary">
+                        {r.label}
+                      </ThemedText>
+                      <ThemedText selectable type="smallBold" style={{ fontVariant: ['tabular-nums'] }}>
+                        {r.value}
+                      </ThemedText>
+                    </View>
+                  ))}
+
+                  <Card tone="infoSoft" style={{ marginTop: Spacing.two }}>
+                    <ThemedText type="caption" style={{ color: theme.infoText, fontWeight: '700' }}>
+                      OMEGA-3 & KEY NOTE
+                    </ThemedText>
+                    <ThemedText type="small">{n.omega3Note}</ThemedText>
+                  </Card>
+                </View>
               ) : null}
-              {cookTimerSecs > 0 ? (
-                <Chip
-                  label="Clear"
-                  selected={false}
-                  tone="nonVeg"
-                  onPress={() => {
-                    setCookRunning(false);
-                    setCookTimerSecs(0);
-                  }}
+            </Card>
+
+            {/* 3-Day New-Food & Allergy Tracker */}
+            {!food.isMomRecoveryFood ? (
+              <Card style={styles.card}>
+                <ThemedText type="section">3-Day New Food Tracker</ThemedText>
+                <ThemedText type="caption" themeColor="textSecondary">
+                  Introduce one new food at a time and note how baby responded across 3 days.
+                </ThemedText>
+
+                <ThemedText type="smallBold">Days Tried</ThemedText>
+                <View style={styles.badges}>
+                  {[1, 2, 3].map((d) => (
+                    <Chip
+                      key={d}
+                      label={d === 3 ? 'Day 3 (Done)' : `Day ${d}`}
+                      selected={daysTried === d}
+                      onPress={() => setDaysTried(d)}
+                      tone="veg"
+                    />
+                  ))}
+                </View>
+
+                <ThemedText type="smallBold">How did baby like it?</ThemedText>
+                <View style={styles.badges}>
+                  <Chip label="Loved" selected={preference === 'loved'} onPress={() => setPreference('loved')} tone="veg" />
+                  <Chip label="Okay" selected={preference === 'okay'} onPress={() => setPreference('okay')} tone="egg" />
+                  <Chip label="Disliked" selected={preference === 'disliked'} onPress={() => setPreference('disliked')} tone="nonVeg" />
+                </View>
+
+                <ThemedText type="smallBold">Any Reaction?</ThemedText>
+                <View style={styles.badges}>
+                  <Chip label="None" selected={reaction === 'none'} onPress={() => setReaction('none')} tone="veg" />
+                  <Chip label="Mild rash/gas" selected={reaction === 'mild'} onPress={() => setReaction('mild')} tone="egg" />
+                  <Chip label="Consult Doctor" selected={reaction === 'consult_doctor'} onPress={() => setReaction('consult_doctor')} tone="nonVeg" />
+                </View>
+
+                <ClearableInput
+                  value={notes}
+                  onChangeText={setNotes}
+                  placeholder="Optional note (e.g., loved warm, mild gas on day 2)"
                 />
-              ) : null}
-            </View>
+
+                <Button title="Save Trial Status" variant="veg" onPress={handleSaveTrial} />
+              </Card>
+            ) : null}
           </View>
+        </ScrollView>
+      </KeyboardScreen>
+      <ToastBanner
+        message={toast?.message ?? null}
+        hasTabBar={false}
+        actionLabel={toast?.undo ? 'Undo' : undefined}
+        onAction={() => {
+          toast?.undo?.();
+          setToast(null);
+        }}
+        onDismiss={() => setToast(null)}
+      />
+    </View>
+  );
+}
 
-          <Button
-            title="Ask Care Assistant About This Dish"
-            variant="secondary"
-            icon="sparkles"
-            size="sm"
-            onPress={() => router.push('/chat')}
-          />
-        </Card>
-
-        {/* 3-Day New-Food & Allergy Tracker */}
-        {!food.isMomRecoveryFood ? (
-          <Card style={styles.card}>
-            <ThemedText type="section">3-Day New Food & Reaction Tracker</ThemedText>
-            <ThemedText type="caption" themeColor="textSecondary">
-              Introduce one new food at a time and note how baby responded across 3 days.
-            </ThemedText>
-
-            <ThemedText type="smallBold">Days Tried</ThemedText>
-            <View style={styles.badges}>
-              {[1, 2, 3].map((d) => (
-                <Chip
-                  key={d}
-                  label={d === 3 ? 'Day 3 (Done)' : `Day ${d}`}
-                  selected={daysTried === d}
-                  onPress={() => setDaysTried(d)}
-                  tone="veg"
-                />
-              ))}
-            </View>
-
-            <ThemedText type="smallBold">How did baby like it?</ThemedText>
-            <View style={styles.badges}>
-              <Chip label="Loved" selected={preference === 'loved'} onPress={() => setPreference('loved')} tone="veg" />
-              <Chip label="Okay" selected={preference === 'okay'} onPress={() => setPreference('okay')} tone="egg" />
-              <Chip label="Disliked" selected={preference === 'disliked'} onPress={() => setPreference('disliked')} tone="nonVeg" />
-            </View>
-
-            <ThemedText type="smallBold">Any Reaction?</ThemedText>
-            <View style={styles.badges}>
-              <Chip label="None" selected={reaction === 'none'} onPress={() => setReaction('none')} tone="veg" />
-              <Chip label="Mild rash/gas" selected={reaction === 'mild'} onPress={() => setReaction('mild')} tone="egg" />
-              <Chip label="Consult Doctor" selected={reaction === 'consult_doctor'} onPress={() => setReaction('consult_doctor')} tone="nonVeg" />
-            </View>
-
-            <ClearableInput
-              value={notes}
-              onChangeText={setNotes}
-              placeholder="Optional note (e.g., loved warm, mild gas on day 2)"
-            />
-
-            <Button title="Save Trial Status" variant="veg" onPress={handleSaveTrial} />
-          </Card>
-        ) : null}
-      </View>
-    </ScrollView>
-    </KeyboardScreen>
-    <ToastBanner message={toast} hasTabBar={false} onDismiss={() => setToast(null)} />
+function MacroTile({
+  label,
+  value,
+  unit,
+  tint,
+  textTint,
+}: {
+  label: string;
+  value: string;
+  unit: string;
+  tint: string;
+  textTint: string;
+}) {
+  return (
+    <View style={[styles.macroTile, { backgroundColor: tint }]}>
+      <ThemedText type="headline" style={{ color: textTint, fontVariant: ['tabular-nums'] }}>
+        {value}
+      </ThemedText>
+      <ThemedText type="caption" style={{ color: textTint }}>
+        {label} ({unit})
+      </ThemedText>
     </View>
   );
 }
@@ -432,18 +548,29 @@ export function MealDetailScreenBody({ foodId }: { foodId: string }) {
 const styles = StyleSheet.create({
   missing: { flex: 1, padding: Spacing.four, justifyContent: 'center' },
   scrollContent: { padding: Spacing.four, paddingBottom: 48, alignItems: 'center' },
-  inner: { width: '100%', maxWidth: MaxContentWidth, gap: Spacing.four },
+  inner: { width: '100%', maxWidth: MaxContentWidth, gap: Spacing.three + 2 },
   badges: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
-  toast: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   card: { gap: Spacing.two },
   heroWrap: { gap: 6 },
+  heroImageBox: { position: 'relative' },
   heroImage: {
     width: '100%',
-    height: 196,
-    borderRadius: Radius.lg,
+    height: 214,
+    borderRadius: Radius.card,
     borderCurve: 'continuous',
   },
+  heroTopPills: {
+    position: 'absolute',
+    bottom: 10,
+    left: 10,
+    right: 10,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
   heroCaption: { textAlign: 'center' },
+  actionRow: { flexDirection: 'row', gap: Spacing.two },
+  collapseHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 30 },
   prepHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -480,7 +607,28 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
     marginTop: Spacing.one,
   },
-  rowIcon: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  macroGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.two,
+  },
+  macroTile: {
+    width: '47%',
+    flexGrow: 1,
+    borderRadius: Radius.md,
+    paddingVertical: Spacing.three,
+    paddingHorizontal: Spacing.three,
+    alignItems: 'center',
+    gap: 2,
+  },
+  expandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two + 2,
+    borderRadius: Radius.md,
+  },
   nutRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',

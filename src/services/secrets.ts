@@ -44,3 +44,9 @@ export async function hasStoredUserKey(): Promise<boolean> {
     return false;
   }
 }
+
+export async function getGeminiKeySource(): Promise<'user' | 'env' | 'none'> {
+  if (await hasStoredUserKey()) return 'user';
+  if ((process.env.EXPO_PUBLIC_GEMINI_API_KEY ?? '').trim().length > 0) return 'env';
+  return 'none';
+}

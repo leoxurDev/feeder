@@ -42,8 +42,8 @@ export function TimingDotStrip({
               key={h}
               x={x}
               y={46}
-              fontSize="10"
-              fill={theme.textMuted}
+              fontSize="10.5"
+              fill={theme.textSecondary}
               textAnchor={h === 0 ? 'start' : h === 24 ? 'end' : 'middle'}>
               {txt}
             </SvgText>
@@ -51,11 +51,12 @@ export function TimingDotStrip({
         })}
         {points.map((p, idx) => {
           const cx = padX + Math.min(24, Math.max(0, p.hour)) / 24 * trackW;
+          const cy = lineY + (idx % 2 === 0 ? 0 : -6);
           return (
             <Circle
               key={`${p.hour}_${idx}`}
               cx={cx}
-              cy={lineY}
+              cy={cy}
               r={6.5}
               fill={colorForType(p.type)}
               stroke={theme.surface}

@@ -55,8 +55,9 @@ export function FeedDonut({
                     r={r}
                     stroke={seg.color}
                     strokeWidth={strokeWidth}
-                    strokeDasharray={`${len} ${circ - len}`}
+                    strokeDasharray={`${Math.max(2, len - 2)} ${circ - Math.max(2, len - 2)}`}
                     strokeDashoffset={-currentOffset}
+                    strokeLinecap="round"
                     fill="none"
                     transform={`rotate(-90 ${size / 2} ${size / 2})`}
                   />

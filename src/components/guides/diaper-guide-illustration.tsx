@@ -17,7 +17,7 @@ export function DiaperGuideIllustration() {
 
           {/* Clean folded diaper */}
           <G transform="translate(52, 50)">
-            <Rect x="0" y="0" width="72" height="54" rx="12" fill="#FFFFFF" stroke={theme.primary} strokeWidth="2" />
+            <Rect x="0" y="0" width="72" height="54" rx="12" fill={theme.surface} stroke={theme.primary} strokeWidth="2" />
             <Path d="M4 22 C24 32, 48 32, 68 22" fill="none" stroke={theme.primary} strokeWidth="2" strokeDasharray="4 3" />
             <Rect x="-4" y="10" width="12" height="8" rx="4" fill={theme.primary} />
             <Rect x="64" y="10" width="12" height="8" rx="4" fill={theme.primary} />

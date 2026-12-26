@@ -43,3 +43,17 @@ test('evaluateVaccineSchedule flags overdue, due_soon, upcoming, and given', () 
   assert.ok(summary.overdue.length >= 1);
   assert.ok(summary.nextMilestoneLabel);
 });
+
+test('evaluateVaccineSchedule keeps unlogged birth doses calm (due_soon) for newborns under 30 days', () => {
+  const dob = '2026-12-16'; // 9 days old on 2026-12-25
+  const now = new Date(2026, 11, 25, 3, 0, 0);
+  const evaluated = evaluateVaccineSchedule(dob, {}, now);
+  const birthShots = evaluated.filter((e) => e.item.stageLabel === 'At Birth');
+
+  assert.equal(birthShots.length, 3);
+  assert.ok(birthShots.every((e) => e.status === 'due_soon'));
+
+  const summary = getNextPriorityVaccines(dob, {}, now);
+  assert.equal(summary.overdue.length, 0);
+  assert.equal(summary.nextMilestoneLabel, 'At Birth');
+});

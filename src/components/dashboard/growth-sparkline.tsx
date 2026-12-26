@@ -55,19 +55,30 @@ export function GrowthSparkline({
             strokeLinejoin="round"
           />
         ) : null}
-        {coords.map((c) => (
-          <GrowthDot
-            key={c.entry.id}
-            x={c.x}
-            y={c.y}
-            weightLabel={`${c.entry.weightKg.toFixed(2)}`}
-            dateLabel={c.entry.date.slice(5)}
-            color={theme.veg}
-            stroke={theme.surface}
-            textColor={theme.textSecondary}
-            height={height}
-          />
-        ))}
+        {coords.map((c, idx) => {
+          const anchor =
+            coords.length > 1 && idx === 0
+              ? 'start'
+              : coords.length > 1 && idx === coords.length - 1
+                ? 'end'
+                : 'middle';
+          const showDate =
+            coords.length <= 5 || idx === 0 || idx === coords.length - 1 || idx % 2 === 0;
+          return (
+            <GrowthDot
+              key={c.entry.id}
+              x={c.x}
+              y={c.y}
+              weightLabel={`${c.entry.weightKg.toFixed(2)}`}
+              dateLabel={showDate ? c.entry.date.slice(5) : ''}
+              anchor={anchor}
+              color={theme.veg}
+              stroke={theme.surface}
+              textColor={theme.textSecondary}
+              height={height}
+            />
+          );
+        })}
       </Svg>
     </View>
   );
@@ -78,6 +89,7 @@ function GrowthDot({
   y,
   weightLabel,
   dateLabel,
+  anchor,
   color,
   stroke,
   textColor,
@@ -87,6 +99,7 @@ function GrowthDot({
   y: number;
   weightLabel: string;
   dateLabel: string;
+  anchor: 'start' | 'middle' | 'end';
   color: string;
   stroke: string;
   textColor: string;
@@ -95,12 +108,14 @@ function GrowthDot({
   return (
     <G>
       <Circle cx={x} cy={y} r={5.5} fill={color} stroke={stroke} strokeWidth={2} />
-      <SvgText x={x} y={Math.max(12, y - 9)} fontSize="9.5" fontWeight="600" fill={textColor} textAnchor="middle">
+      <SvgText x={x} y={Math.max(12, y - 9)} fontSize="10.5" fontWeight="600" fill={textColor} textAnchor={anchor}>
         {weightLabel} kg
       </SvgText>
-      <SvgText x={x} y={height - 6} fontSize="9" fill={textColor} textAnchor="middle">
-        {dateLabel}
-      </SvgText>
+      {dateLabel ? (
+        <SvgText x={x} y={height - 6} fontSize="10" fill={textColor} textAnchor={anchor}>
+          {dateLabel}
+        </SvgText>
+      ) : null}
     </G>
   );
 }

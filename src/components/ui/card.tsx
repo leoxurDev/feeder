@@ -2,7 +2,7 @@ import type { PropsWithChildren } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { Radius, Shadows, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { useIsDarkMode, useTheme } from '@/hooks/use-theme';
 
 export function Card({
   children,
@@ -12,11 +12,20 @@ export function Card({
   elevated = false,
 }: PropsWithChildren<{
   style?: StyleProp<ViewStyle>;
-  tone?: 'surface' | 'subtle' | 'primarySoft' | 'vegSoft' | 'dangerSoft' | 'infoSoft' | 'eggSoft';
+  tone?:
+    | 'surface'
+    | 'subtle'
+    | 'primarySoft'
+    | 'vegSoft'
+    | 'dangerSoft'
+    | 'infoSoft'
+    | 'eggSoft'
+    | 'lavenderSoft';
   padded?: boolean;
   elevated?: boolean;
 }>) {
   const theme = useTheme();
+  const isDark = useIsDarkMode();
   const backgroundColor =
     tone === 'subtle'
       ? theme.backgroundElement
@@ -30,11 +39,15 @@ export function Card({
               ? theme.infoSoft
               : tone === 'eggSoft'
                 ? theme.eggSoft
-                : theme.surface;
+                : tone === 'lavenderSoft'
+                  ? theme.lavenderSoft
+                  : theme.surface;
 
   const borderColor =
     tone === 'surface'
-      ? theme.border
+      ? isDark && elevated
+        ? 'rgba(248, 241, 236, 0.12)'
+        : theme.border
       : tone === 'dangerSoft'
         ? theme.danger
         : 'transparent';
@@ -47,7 +60,13 @@ export function Card({
           backgroundColor,
           borderColor,
           borderWidth: tone === 'surface' || tone === 'dangerSoft' ? 1 : 0,
-          boxShadow: elevated ? Shadows.raised : tone === 'surface' ? Shadows.card : Shadows.none,
+          boxShadow: isDark
+            ? Shadows.none
+            : elevated
+              ? Shadows.raised
+              : tone === 'surface'
+                ? Shadows.card
+                : Shadows.none,
         },
         padded ? styles.padded : null,
         style,
@@ -59,11 +78,11 @@ export function Card({
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: Radius.lg,
+    borderRadius: Radius.lg + 2,
     borderCurve: 'continuous',
     gap: Spacing.two,
   },
   padded: {
-    padding: Spacing.five - 2,
+    padding: Spacing.four + 2,
   },
 });

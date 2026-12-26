@@ -52,7 +52,7 @@ export function Button({
     variant === 'primary' || variant === 'veg'
       ? theme.onTint
       : variant === 'danger'
-        ? theme.danger
+        ? theme.dangerText
         : theme.text;
 
   const padV = size === 'sm' ? Spacing.two : size === 'lg' ? 14 : Spacing.three;
@@ -65,6 +65,7 @@ export function Button({
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? title}
       accessibilityState={{ disabled: disabled || loading, busy: loading }}
+      hitSlop={size === 'sm' ? 4 : undefined}
       disabled={disabled || loading}
       onPress={onPress}
       style={({ pressed }) => [
@@ -74,7 +75,8 @@ export function Button({
           paddingVertical: padV,
           paddingHorizontal: padH,
           minHeight,
-          opacity: disabled ? 0.45 : pressed ? 0.8 : 1,
+          opacity: disabled ? 0.45 : pressed ? 0.88 : 1,
+          transform: [{ scale: pressed && !(disabled || loading) ? 0.96 : 1 }],
           borderColor: variant === 'ghost' ? theme.border : 'transparent',
           borderWidth: variant === 'ghost' ? 1 : 0,
         },
@@ -100,7 +102,7 @@ export function Button({
 
 const styles = StyleSheet.create({
   base: {
-    borderRadius: Radius.md,
+    borderRadius: Radius.full,
     borderCurve: 'continuous',
     flexDirection: 'row',
     alignItems: 'center',

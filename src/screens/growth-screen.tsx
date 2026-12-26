@@ -1,5 +1,5 @@
 import { Stack } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Alert, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { AppIcon } from '@/components/app-icon';
@@ -8,17 +8,25 @@ import { ThemedText } from '@/components/themed-text';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { Chip } from '@/components/ui/chip';
 import { ClearableInput } from '@/components/ui/clearable-input';
 import { KeyboardScreen } from '@/components/ui/keyboard-screen';
 import { ToastBanner } from '@/components/ui/toast-banner';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useApp } from '@/store/app-context';
+import type { GrowthEntry } from '@/types/models';
 import { parseLocalDate, toLocalDateKey } from '@/utils/baby-age';
+
+function yesterdayKey(): string {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  return toLocalDateKey(d);
+}
 
 export function GrowthScreenBody() {
   const theme = useTheme();
-  const { profile, growthLogs, addGrowthEntry, deleteGrowthEntry } = useApp();
+  const { profile, growthLogs, addGrowthEntry, updateGrowthEntry, deleteGrowthEntry } = useApp();
 
   const sorted = [...growthLogs].sort((a, b) => a.date.localeCompare(b.date));
   const latest = sorted[sorted.length - 1] ?? null;
@@ -36,185 +44,279 @@ export function GrowthScreenBody() {
     recentGPerDay = Math.round(((latest.weightKg - previous.weightKg) * 1000) / days);
   }
 
-  const [date, setDate] = useState(toLocalDateKey(new Date()));
+  const todayStr = toLocalDateKey(new Date());
+  const yestStr = yesterdayKey();
+
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [date, setDate] = useState(todayStr);
   const [weightKg, setWeightKg] = useState('');
   const [lengthCm, setLengthCm] = useState('');
   const [headCm, setHeadCm] = useState('');
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const flash = (msg: string) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     setToast(msg);
-    setTimeout(() => setToast(null), 2200);
+    toastTimerRef.current = setTimeout(() => setToast(null), 2400);
   };
 
-  const handleAdd = () => {
-    const w = Number.parseFloat(weightKg);
-    if (!Number.isFinite(w) || w < 0.5 || w > 30) {
-      setError('Enter a valid weight in kg (e.g., 3.85).');
-      return;
-    }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date.trim())) {
-      setError('Use YYYY-MM-DD date format.');
-      return;
-    }
-    const len = Number.parseFloat(lengthCm);
-    const hd = Number.parseFloat(headCm);
-    addGrowthEntry({
-      date: date.trim(),
-      weightKg: w,
-      lengthCm: Number.isFinite(len) && len > 20 ? len : undefined,
-      headCm: Number.isFinite(hd) && hd > 15 ? hd : undefined,
-      note: note.trim() || undefined,
-    });
+  const resetForm = () => {
+    setEditingId(null);
+    setDate(todayStr);
     setWeightKg('');
     setLengthCm('');
     setHeadCm('');
     setNote('');
     setError(null);
-    flash('Growth measurement saved!');
+  };
+
+  const startEdit = (entry: GrowthEntry) => {
+    setEditingId(entry.id);
+    setDate(entry.date);
+    setWeightKg(String(entry.weightKg));
+    setLengthCm(entry.lengthCm ? String(entry.lengthCm) : '');
+    setHeadCm(entry.headCm ? String(entry.headCm) : '');
+    setNote(entry.note ?? '');
+    setError(null);
+  };
+
+  const handleSave = () => {
+    const w = Number.parseFloat(weightKg);
+    if (!Number.isFinite(w) || w < 0.5 || w > 30) {
+      setError('Enter a valid weight between 0.5 kg and 30 kg.');
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date.trim())) {
+      setError('Use YYYY-MM-DD date format (or tap Today / Yesterday).');
+      return;
+    }
+
+    let validLen: number | undefined;
+    if (lengthCm.trim()) {
+      const len = Number.parseFloat(lengthCm);
+      if (!Number.isFinite(len) || len < 25 || len > 130) {
+        setError('Length must be between 25 cm and 130 cm (or leave blank).');
+        return;
+      }
+      validLen = len;
+    }
+
+    let validHd: number | undefined;
+    if (headCm.trim()) {
+      const hd = Number.parseFloat(headCm);
+      if (!Number.isFinite(hd) || hd < 20 || hd > 65) {
+        setError('Head circumference must be between 20 cm and 65 cm (or leave blank).');
+        return;
+      }
+      validHd = hd;
+    }
+
+    const payload = {
+      date: date.trim(),
+      weightKg: w,
+      lengthCm: validLen,
+      headCm: validHd,
+      note: note.trim() || undefined,
+    };
+
+    if (editingId) {
+      updateGrowthEntry(editingId, payload);
+      flash('Measurement updated!');
+    } else {
+      addGrowthEntry(payload);
+      flash('Growth measurement saved!');
+    }
+    resetForm();
   };
 
   const confirmDelete = (id: string) => {
+    const doRemove = () => {
+      if (editingId === id) resetForm();
+      deleteGrowthEntry(id);
+      flash('Measurement removed.');
+    };
     if (Platform.OS === 'web') {
       if (typeof window === 'undefined' || window.confirm('Remove this growth measurement?')) {
-        deleteGrowthEntry(id);
-        flash('Measurement removed.');
+        doRemove();
       }
       return;
     }
     Alert.alert('Remove measurement?', 'This entry will be removed from local storage.', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Remove', style: 'destructive', onPress: () => { deleteGrowthEntry(id); flash('Measurement removed.'); } },
+      { text: 'Remove', style: 'destructive', onPress: doRemove },
     ]);
   };
 
   return (
     <KeyboardScreen offset={80} style={{ backgroundColor: theme.background }}>
-    <ScrollView
-      contentInsetAdjustmentBehavior="automatic"
-      keyboardShouldPersistTaps="handled"
-      keyboardDismissMode="on-drag"
-      style={{ backgroundColor: theme.background }}
-      contentContainerStyle={styles.scrollContent}>
-      <Stack.Screen options={{ title: 'Growth Tracker' }} />
-      <View style={styles.inner}>
-        <View style={styles.kpiRow}>
-          <Card style={styles.kpiCard}>
-            <ThemedText type="caption" themeColor="textMuted">
-              Latest Weight
-            </ThemedText>
-            <ThemedText type="metric">
-              {latest ? `${latest.weightKg.toFixed(2)} kg` : '--'}
-            </ThemedText>
-          </Card>
-          <Card style={styles.kpiCard}>
-            <ThemedText type="caption" themeColor="textMuted">
-              Gain Since Birth
-            </ThemedText>
-            <ThemedText type="metric" style={{ color: theme.veg }}>
-              {totalGainKg !== null ? `${totalGainKg >= 0 ? '+' : ''}${totalGainKg.toFixed(2)}` : '--'}
-            </ThemedText>
-            <ThemedText type="caption" themeColor="textSecondary">
-              {recentGPerDay !== null ? `~${recentGPerDay} g/day recent` : 'kg total'}
-            </ThemedText>
-          </Card>
-        </View>
-
-        <Card style={styles.card}>
-          <View style={styles.rowBetween}>
-            <ThemedText type="section">Weight Trend</ThemedText>
-            <Badge label="WHO / IAP Visit Log" tone="veg" />
-          </View>
-          <GrowthSparkline entries={sorted} height={150} />
-          <ThemedText type="caption" themeColor="textMuted">
-            Tip: Always plot your baby’s percentile curve on your pediatrician’s official WHO/IAP growth chart during vaccine visits.
-          </ThemedText>
-        </Card>
-
-        <Card style={styles.card}>
-          <ThemedText type="section">Add Measurement</ThemedText>
-          <View style={styles.twoCol}>
-            <View style={{ flex: 1, gap: 4 }}>
-              <ThemedText type="smallBold">Date (YYYY-MM-DD)</ThemedText>
-              <ClearableInput value={date} onChangeText={setDate} placeholder="2026-12-25" />
-            </View>
-            <View style={{ flex: 1, gap: 4 }}>
-              <ThemedText type="smallBold">Weight (kg) *</ThemedText>
-              <ClearableInput
-                value={weightKg}
-                onChangeText={(t) => {
-                  setWeightKg(t);
-                  setError(null);
-                }}
-                placeholder="3.85"
-                keyboardType="decimal-pad"
-              />
-            </View>
-          </View>
-
-          <View style={styles.twoCol}>
-            <View style={{ flex: 1, gap: 4 }}>
-              <ThemedText type="smallBold">Length (cm)</ThemedText>
-              <ClearableInput
-                value={lengthCm}
-                onChangeText={setLengthCm}
-                placeholder="52.0"
-                keyboardType="decimal-pad"
-              />
-            </View>
-            <View style={{ flex: 1, gap: 4 }}>
-              <ThemedText type="smallBold">Head (cm)</ThemedText>
-              <ClearableInput
-                value={headCm}
-                onChangeText={setHeadCm}
-                placeholder="35.5"
-                keyboardType="decimal-pad"
-              />
-            </View>
-          </View>
-
-          <ClearableInput
-            value={note}
-            onChangeText={setNote}
-            placeholder="Optional visit note (e.g., 6-week vaccination check)"
-          />
-
-          {error ? (
-            <ThemedText type="small" style={{ color: theme.danger }}>
-              {error}
-            </ThemedText>
-          ) : null}
-
-          <Button title="Save Growth Entry" icon="checkCircle" variant="veg" onPress={handleAdd} />
-        </Card>
-
-        <View style={styles.list}>
-          <ThemedText type="section">Saved Measurements</ThemedText>
-          {[...growthLogs].reverse().map((entry) => (
-            <Card key={entry.id} style={styles.entryRow}>
-              <View style={{ flex: 1, gap: 2 }}>
-                <ThemedText type="headline">{entry.weightKg.toFixed(2)} kg</ThemedText>
-                <ThemedText type="caption" themeColor="textSecondary">
-                  {entry.date}
-                  {entry.lengthCm ? ` · ${entry.lengthCm} cm long` : ''}
-                  {entry.headCm ? ` · ${entry.headCm} cm head` : ''}
-                </ThemedText>
-                {entry.note ? (
-                  <ThemedText type="caption" themeColor="textMuted">
-                    {entry.note}
-                  </ThemedText>
-                ) : null}
-              </View>
-              <Pressable onPress={() => confirmDelete(entry.id)} style={{ padding: Spacing.two }}>
-                <AppIcon name="trash" size={18} color={theme.danger} />
-              </Pressable>
+      <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        style={{ backgroundColor: theme.background }}
+        contentContainerStyle={styles.scrollContent}>
+        <Stack.Screen options={{ title: 'Growth Tracker' }} />
+        <View style={styles.inner}>
+          <View style={styles.kpiRow}>
+            <Card style={styles.kpiCard}>
+              <ThemedText type="caption" themeColor="textMuted">
+                Latest Weight
+              </ThemedText>
+              <ThemedText type="metric">
+                {latest ? `${latest.weightKg.toFixed(2)} kg` : '--'}
+              </ThemedText>
             </Card>
-          ))}
+            <Card style={styles.kpiCard}>
+              <ThemedText type="caption" themeColor="textMuted">
+                Gain Since Birth
+              </ThemedText>
+              <ThemedText type="metric" style={{ color: theme.vegText }}>
+                {totalGainKg !== null ? `${totalGainKg >= 0 ? '+' : ''}${totalGainKg.toFixed(2)}` : '--'}
+              </ThemedText>
+              <ThemedText type="caption" themeColor="textSecondary">
+                {recentGPerDay !== null ? `~${recentGPerDay} g/day recent` : 'kg total'}
+              </ThemedText>
+            </Card>
+          </View>
+
+          <Card style={styles.card}>
+            <View style={styles.rowBetween}>
+              <ThemedText type="section">Weight Trend</ThemedText>
+              <Badge label="WHO / IAP Visit Log" tone="veg" />
+            </View>
+            <GrowthSparkline entries={sorted} height={150} />
+            <ThemedText type="caption" themeColor="textMuted">
+              Tip: Plot your baby’s percentile curve on your pediatrician’s official WHO/IAP growth chart during vaccine visits.
+            </ThemedText>
+          </Card>
+
+          <Card style={styles.card}>
+            <View style={styles.rowBetween}>
+              <ThemedText type="section">
+                {editingId ? 'Edit Measurement' : 'Add Measurement'}
+              </ThemedText>
+              {editingId ? (
+                <Pressable hitSlop={8} onPress={resetForm}>
+                  <ThemedText type="caption" style={{ color: theme.primaryText, fontWeight: '700' }}>
+                    Cancel Edit
+                  </ThemedText>
+                </Pressable>
+              ) : null}
+            </View>
+
+            <View style={styles.chipRow}>
+              <Chip label="Today" selected={date === todayStr} onPress={() => setDate(todayStr)} />
+              <Chip label="Yesterday" selected={date === yestStr} onPress={() => setDate(yestStr)} />
+            </View>
+
+            <View style={styles.twoCol}>
+              <View style={{ flex: 1, gap: 4 }}>
+                <ThemedText type="smallBold">Date (YYYY-MM-DD)</ThemedText>
+                <ClearableInput value={date} onChangeText={setDate} placeholder={todayStr} />
+              </View>
+              <View style={{ flex: 1, gap: 4 }}>
+                <ThemedText type="smallBold">Weight (kg) *</ThemedText>
+                <ClearableInput
+                  value={weightKg}
+                  onChangeText={(txt) => {
+                    setWeightKg(txt);
+                    setError(null);
+                  }}
+                  placeholder="3.85"
+                  keyboardType="decimal-pad"
+                />
+              </View>
+            </View>
+
+            <View style={styles.twoCol}>
+              <View style={{ flex: 1, gap: 4 }}>
+                <ThemedText type="smallBold">Length (cm)</ThemedText>
+                <ClearableInput
+                  value={lengthCm}
+                  onChangeText={(txt) => {
+                    setLengthCm(txt);
+                    setError(null);
+                  }}
+                  placeholder="52.0"
+                  keyboardType="decimal-pad"
+                />
+              </View>
+              <View style={{ flex: 1, gap: 4 }}>
+                <ThemedText type="smallBold">Head (cm)</ThemedText>
+                <ClearableInput
+                  value={headCm}
+                  onChangeText={(txt) => {
+                    setHeadCm(txt);
+                    setError(null);
+                  }}
+                  placeholder="35.5"
+                  keyboardType="decimal-pad"
+                />
+              </View>
+            </View>
+
+            <ClearableInput
+              value={note}
+              onChangeText={setNote}
+              placeholder="Optional visit note (e.g., 6-week vaccination check)"
+            />
+
+            {error ? (
+              <ThemedText type="small" style={{ color: theme.dangerText }}>
+                {error}
+              </ThemedText>
+            ) : null}
+
+            <Button
+              title={editingId ? 'Save Changes' : 'Save Growth Entry'}
+              icon="checkCircle"
+              variant="veg"
+              onPress={handleSave}
+            />
+          </Card>
+
+          <View style={styles.list}>
+            <ThemedText type="section">Saved Measurements</ThemedText>
+            {[...growthLogs].reverse().map((entry) => (
+              <Card key={entry.id} style={styles.entryRow}>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <ThemedText type="headline">{entry.weightKg.toFixed(2)} kg</ThemedText>
+                  <ThemedText type="caption" themeColor="textSecondary">
+                    {entry.date}
+                    {entry.lengthCm ? ` · ${entry.lengthCm} cm long` : ''}
+                    {entry.headCm ? ` · ${entry.headCm} cm head` : ''}
+                  </ThemedText>
+                  {entry.note ? (
+                    <ThemedText type="caption" themeColor="textMuted">
+                      {entry.note}
+                    </ThemedText>
+                  ) : null}
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Edit measurement"
+                  hitSlop={6}
+                  onPress={() => startEdit(entry)}
+                  style={{ padding: Spacing.two }}>
+                  <AppIcon name="edit" size={18} color={theme.primaryText} />
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Delete measurement"
+                  hitSlop={6}
+                  onPress={() => confirmDelete(entry.id)}
+                  style={{ padding: Spacing.two }}>
+                  <AppIcon name="trash" size={18} color={theme.dangerText} />
+                </Pressable>
+              </Card>
+            ))}
+          </View>
         </View>
-      </View>
-    </ScrollView>
-    <ToastBanner message={toast} hasTabBar={false} onDismiss={() => setToast(null)} />
+      </ScrollView>
+      <ToastBanner message={toast} hasTabBar={false} onDismiss={() => setToast(null)} />
     </KeyboardScreen>
   );
 }
@@ -226,7 +328,8 @@ const styles = StyleSheet.create({
   kpiRow: { flexDirection: 'row', gap: Spacing.three },
   kpiCard: { flex: 1, gap: 2 },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
   twoCol: { flexDirection: 'row', gap: Spacing.two },
   list: { gap: Spacing.two },
-  entryRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  entryRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one },
 });

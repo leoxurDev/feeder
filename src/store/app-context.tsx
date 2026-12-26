@@ -1,5 +1,5 @@
 import { createContext, use, useCallback, useEffect, useMemo, useState, type PropsWithChildren } from 'react';
-import { useColorScheme as useSystemColorScheme } from 'react-native';
+import { AppState, useColorScheme as useSystemColorScheme } from 'react-native';
 
 import {
   cancelFeedReminders,
@@ -39,7 +39,7 @@ import { TRANSLATIONS, type TranslationStrings } from '@/i18n/translations';
 import { getBabyAgeBreakdown, getDefaultFeedIntervalMins, toLocalDateKey } from '@/utils/baby-age';
 import { buildDemoData } from '@/utils/demo-data';
 import { buildAllWidgetSnapshots } from '@/widgets/build-snapshots';
-import { syncNativeWidgets } from '@/widgets/nourish-widgets';
+import { reloadNativeWidgets, syncNativeWidgets } from '@/widgets/nourish-widgets';
 
 interface AppContextValue {
   hydrated: boolean;
@@ -56,15 +56,23 @@ interface AppContextValue {
   activeTimer: ActiveBreastTimer | null;
   bookmarkedGuideIds: string[];
   vaccineRecords: Record<string, VaccineRecord>;
+  queuedChatPrompt: string | null;
+  queueChatPrompt: (prompt: string) => void;
+  consumeQueuedChatPrompt: () => string | null;
   saveProfile: (input: Omit<BabyProfile, 'id' | 'createdAt' | 'updatedAt'>) => BabyProfile;
   addFeedLog: (input: Omit<FeedLog, 'id'>) => FeedLog;
+  restoreFeedLog: (entry: FeedLog) => void;
   updateFeedLog: (id: string, patch: Partial<Omit<FeedLog, 'id'>>) => void;
   deleteFeedLog: (id: string) => void;
   addDiaperLog: (type: DiaperLog['type'], note?: string, loggedAt?: string) => DiaperLog;
+  restoreDiaperLog: (entry: DiaperLog) => void;
+  updateDiaperLog: (id: string, patch: Partial<Omit<DiaperLog, 'id'>>) => void;
   deleteDiaperLog: (id: string) => void;
   addGrowthEntry: (input: Omit<GrowthEntry, 'id'>) => GrowthEntry;
+  updateGrowthEntry: (id: string, patch: Partial<Omit<GrowthEntry, 'id'>>) => void;
   deleteGrowthEntry: (id: string) => void;
-  logMeal: (foodId: string, slot: MealLog['slot']) => void;
+  logMeal: (foodId: string, slot: MealLog['slot']) => MealLog;
+  restoreMealLog: (entry: MealLog) => void;
   removeMealLog: (id: string) => void;
   updateTriedFood: (record: TriedFoodRecord) => void;
   toggleDailyChecklist: (
@@ -74,6 +82,7 @@ interface AppContextValue {
   adjustMomWater: (dateKey: string, delta: number) => void;
   toggleGuideBookmark: (topicId: string) => void;
   logVaccine: (record: VaccineRecord) => void;
+  logVaccinesBatch: (records: VaccineRecord[]) => void;
   removeVaccineRecord: (vaccineId: string) => void;
   appendChatMessages: (messages: ChatMessage[]) => void;
   clearChatMessages: () => void;
@@ -107,6 +116,20 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [activeTimer, setActiveTimer] = useState<ActiveBreastTimer | null>(null);
   const [bookmarkedGuideIds, setBookmarkedGuideIds] = useState<string[]>([]);
   const [vaccineRecords, setVaccineRecords] = useState<Record<string, VaccineRecord>>({});
+  const [queuedChatPrompt, setQueuedChatPrompt] = useState<string | null>(null);
+
+  const queueChatPrompt = useCallback((prompt: string) => {
+    setQueuedChatPrompt(prompt);
+  }, []);
+
+  const consumeQueuedChatPrompt = useCallback((): string | null => {
+    let value: string | null = null;
+    setQueuedChatPrompt((prev) => {
+      value = prev;
+      return null;
+    });
+    return value;
+  }, []);
 
   useEffect(() => {
     const snap = loadPersistedState();
@@ -142,7 +165,16 @@ export function AppProvider({ children }: PropsWithChildren) {
     };
     push();
     const id = setInterval(push, 60_000);
-    return () => clearInterval(id);
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        push();
+        reloadNativeWidgets();
+      }
+    });
+    return () => {
+      clearInterval(id);
+      sub.remove();
+    };
   }, [hydrated, profile, feedLogs, diaperLogs, checklists, activeTimer, vaccineRecords, settings]);
 
   const effectiveScheme: 'light' | 'dark' = !hydrated
@@ -198,6 +230,15 @@ export function AppProvider({ children }: PropsWithChildren) {
     [profile, scheduleReminderIfEnabled, settings]
   );
 
+  const restoreFeedLog = useCallback((entry: FeedLog) => {
+    setFeedLogs((prev) => {
+      if (prev.some((f) => f.id === entry.id)) return prev;
+      const next = [entry, ...prev].sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+      writeJson(STORAGE_KEYS.feedLogs, next);
+      return next;
+    });
+  }, []);
+
   const updateFeedLog = useCallback((id: string, patch: Partial<Omit<FeedLog, 'id'>>) => {
     setFeedLogs((prev) => {
       const next = prev.map((item) => (item.id === id ? { ...item, ...patch } : item));
@@ -232,6 +273,23 @@ export function AppProvider({ children }: PropsWithChildren) {
     []
   );
 
+  const restoreDiaperLog = useCallback((entry: DiaperLog) => {
+    setDiaperLogs((prev) => {
+      if (prev.some((d) => d.id === entry.id)) return prev;
+      const next = [entry, ...prev].sort((a, b) => b.loggedAt.localeCompare(a.loggedAt));
+      writeJson(STORAGE_KEYS.diaperLogs, next);
+      return next;
+    });
+  }, []);
+
+  const updateDiaperLog = useCallback((id: string, patch: Partial<Omit<DiaperLog, 'id'>>) => {
+    setDiaperLogs((prev) => {
+      const next = prev.map((item) => (item.id === id ? { ...item, ...patch } : item));
+      writeJson(STORAGE_KEYS.diaperLogs, next);
+      return next;
+    });
+  }, []);
+
   const deleteDiaperLog = useCallback((id: string) => {
     setDiaperLogs((prev) => {
       const next = prev.filter((item) => item.id !== id);
@@ -250,6 +308,16 @@ export function AppProvider({ children }: PropsWithChildren) {
     return entry;
   }, []);
 
+  const updateGrowthEntry = useCallback((id: string, patch: Partial<Omit<GrowthEntry, 'id'>>) => {
+    setGrowthLogs((prev) => {
+      const next = prev
+        .map((item) => (item.id === id ? { ...item, ...patch } : item))
+        .sort((a, b) => a.date.localeCompare(b.date));
+      writeJson(STORAGE_KEYS.growthLogs, next);
+      return next;
+    });
+  }, []);
+
   const deleteGrowthEntry = useCallback((id: string) => {
     setGrowthLogs((prev) => {
       const next = prev.filter((item) => item.id !== id);
@@ -258,7 +326,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     });
   }, []);
 
-  const logMeal = useCallback((foodId: string, slot: MealLog['slot']) => {
+  const logMeal = useCallback((foodId: string, slot: MealLog['slot']): MealLog => {
     const now = new Date();
     const entry: MealLog = {
       id: generateId('meal'),
@@ -269,6 +337,16 @@ export function AppProvider({ children }: PropsWithChildren) {
     };
     setMealLogs((prev) => {
       const next = [entry, ...prev];
+      writeJson(STORAGE_KEYS.mealLogs, next);
+      return next;
+    });
+    return entry;
+  }, []);
+
+  const restoreMealLog = useCallback((entry: MealLog) => {
+    setMealLogs((prev) => {
+      if (prev.some((m) => m.id === entry.id)) return prev;
+      const next = [entry, ...prev].sort((a, b) => b.loggedAt.localeCompare(a.loggedAt));
       writeJson(STORAGE_KEYS.mealLogs, next);
       return next;
     });
@@ -372,6 +450,22 @@ export function AppProvider({ children }: PropsWithChildren) {
     (record: VaccineRecord) => {
       setVaccineRecords((prev) => {
         const next = { ...prev, [record.vaccineId]: record };
+        writeJson(STORAGE_KEYS.vaccineRecords, next);
+        syncVaccineReminder(next, profile, settings);
+        return next;
+      });
+    },
+    [profile, settings, syncVaccineReminder]
+  );
+
+  const logVaccinesBatch = useCallback(
+    (records: VaccineRecord[]) => {
+      if (records.length === 0) return;
+      setVaccineRecords((prev) => {
+        const next = { ...prev };
+        for (const r of records) {
+          next[r.vaccineId] = r;
+        }
         writeJson(STORAGE_KEYS.vaccineRecords, next);
         syncVaccineReminder(next, profile, settings);
         return next;
@@ -561,7 +655,7 @@ export function AppProvider({ children }: PropsWithChildren) {
         rightSeconds,
         lastSide: activeTimer.activeSide,
         utensil: 'breast',
-        burped: extra?.burped ?? true,
+        burped: extra?.burped ?? false,
         spitUp: extra?.spitUp ?? 'none',
         mood: extra?.mood ?? 'calm',
         note: extra?.note,
@@ -690,21 +784,30 @@ export function AppProvider({ children }: PropsWithChildren) {
       activeTimer,
       bookmarkedGuideIds,
       vaccineRecords,
+      queuedChatPrompt,
+      queueChatPrompt,
+      consumeQueuedChatPrompt,
       saveProfile,
       addFeedLog,
+      restoreFeedLog,
       updateFeedLog,
       deleteFeedLog,
       addDiaperLog,
+      restoreDiaperLog,
+      updateDiaperLog,
       deleteDiaperLog,
       addGrowthEntry,
+      updateGrowthEntry,
       deleteGrowthEntry,
       logMeal,
+      restoreMealLog,
       removeMealLog,
       updateTriedFood,
       toggleDailyChecklist,
       adjustMomWater,
       toggleGuideBookmark,
       logVaccine,
+      logVaccinesBatch,
       removeVaccineRecord,
       appendChatMessages,
       clearChatMessages,
@@ -734,21 +837,30 @@ export function AppProvider({ children }: PropsWithChildren) {
       activeTimer,
       bookmarkedGuideIds,
       vaccineRecords,
+      queuedChatPrompt,
+      queueChatPrompt,
+      consumeQueuedChatPrompt,
       saveProfile,
       addFeedLog,
+      restoreFeedLog,
       updateFeedLog,
       deleteFeedLog,
       addDiaperLog,
+      restoreDiaperLog,
+      updateDiaperLog,
       deleteDiaperLog,
       addGrowthEntry,
+      updateGrowthEntry,
       deleteGrowthEntry,
       logMeal,
+      restoreMealLog,
       removeMealLog,
       updateTriedFood,
       toggleDailyChecklist,
       adjustMomWater,
       toggleGuideBookmark,
       logVaccine,
+      logVaccinesBatch,
       removeVaccineRecord,
       appendChatMessages,
       clearChatMessages,

@@ -1,41 +1,48 @@
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown, FadeOutDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppIcon } from '@/components/app-icon';
 import { ThemedText } from '@/components/themed-text';
-import { BottomTabInset, MaxContentWidth, Radius, Shadows, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { MaxContentWidth, Radius, Shadows, Spacing } from '@/constants/theme';
+import { useIsDarkMode, useTheme } from '@/hooks/use-theme';
 
 export function ToastBanner({
   message,
   tone = 'success',
   hasTabBar = true,
+  actionLabel,
+  onAction,
   onDismiss,
 }: {
   message: string | null;
   tone?: 'success' | 'info' | 'warning';
   hasTabBar?: boolean;
+  actionLabel?: string;
+  onAction?: () => void;
   onDismiss?: () => void;
 }) {
   const theme = useTheme();
+  const isDark = useIsDarkMode();
   const insets = useSafeAreaInsets();
   if (!message) return null;
 
   const accent =
     tone === 'warning' ? theme.danger : tone === 'info' ? theme.info : theme.veg;
+  const textAccent =
+    tone === 'warning' ? theme.dangerText : tone === 'info' ? theme.infoText : theme.vegText;
   const softBg =
     tone === 'warning' ? theme.dangerSoft : tone === 'info' ? theme.infoSoft : theme.vegSoft;
   const icon = tone === 'warning' ? 'warning' : tone === 'info' ? 'info' : 'checkCircle';
 
   const bottomOffset = hasTabBar
-    ? Math.max(BottomTabInset, insets.bottom + 64) + 12
+    ? Platform.OS === 'web'
+      ? 88
+      : Math.max(insets.bottom + 68, 84)
     : Math.max(insets.bottom, 12) + 16;
 
   return (
-    <View
-      style={[styles.overlay, { bottom: bottomOffset }]}
-      pointerEvents="box-none">
+    <View style={[styles.overlay, { bottom: bottomOffset }]} pointerEvents="box-none">
       <Animated.View
         entering={FadeInDown.duration(180).springify().damping(22)}
         exiting={FadeOutDown.duration(140)}
@@ -49,18 +56,30 @@ export function ToastBanner({
             {
               backgroundColor: theme.surface,
               borderColor: accent,
-              boxShadow: Shadows.raised,
+              boxShadow: isDark ? Shadows.none : Shadows.raised,
             },
           ]}>
           <View style={[styles.iconWrap, { backgroundColor: softBg }]}>
-            <AppIcon name={icon} size={18} color={accent} />
+            <AppIcon name={icon} size={18} color={textAccent} />
           </View>
           <ThemedText type="smallBold" style={{ color: theme.text, flex: 1 }}>
             {message}
           </ThemedText>
-          {onDismiss ? (
-            <AppIcon name="close" size={16} color={theme.textMuted} />
+          {actionLabel && onAction ? (
+            <Pressable
+              accessibilityRole="button"
+              hitSlop={8}
+              onPress={() => {
+                onAction();
+                onDismiss?.();
+              }}
+              style={[styles.actionBtn, { backgroundColor: softBg }]}>
+              <ThemedText type="caption" style={{ color: textAccent, fontWeight: '800' }}>
+                {actionLabel}
+              </ThemedText>
+            </Pressable>
           ) : null}
+          {onDismiss ? <AppIcon name="close" size={16} color={theme.textMuted} /> : null}
         </Pressable>
       </Animated.View>
     </View>
@@ -87,7 +106,7 @@ const styles = StyleSheet.create({
     gap: Spacing.two + 2,
     paddingHorizontal: Spacing.three + 2,
     paddingVertical: Spacing.three,
-    borderRadius: Radius.lg,
+    borderRadius: Radius.card,
     borderCurve: 'continuous',
     borderWidth: 1.5,
   },
@@ -97,5 +116,10 @@ const styles = StyleSheet.create({
     borderRadius: Radius.full,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  actionBtn: {
+    paddingHorizontal: Spacing.three,
+    paddingVertical: 6,
+    borderRadius: Radius.full,
   },
 });

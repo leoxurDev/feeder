@@ -168,6 +168,7 @@ export interface MealLog {
 export type GuideCategory =
   | 'where_to_feed'
   | 'how_to_feed'
+  | 'newborn_care'
   | 'utensils_hygiene'
   | 'cues_rhythm'
   | 'myth_vs_fact'
@@ -226,6 +227,8 @@ export interface ChatMessage {
   createdAt: string;
   isRedFlagWarning?: boolean;
   isError?: boolean;
+  retryText?: string;
+  errorCode?: string;
 }
 
 export type VaccinePriority = 'essential' | 'recommended' | 'optional';

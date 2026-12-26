@@ -1,7 +1,8 @@
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -21,12 +22,17 @@ import { ToastBanner } from '@/components/ui/toast-banner';
 import { MaxContentWidth, Radius, Shadows, Spacing } from '@/constants/theme';
 import { getNextPriorityVaccines } from '@/data/indian-vaccines';
 import { getFoodById } from '@/data/meal-plans';
-import { useTheme } from '@/hooks/use-theme';
+import { useIsDarkMode, useTheme } from '@/hooks/use-theme';
 import { DEFAULT_WIDGET_PREFS } from '@/services/storage';
 import { useApp } from '@/store/app-context';
 import type { WidgetId, WidgetPreference, WidgetSize } from '@/types/models';
 import { computeTodaySummary } from '@/utils/analytics';
-import { formatTimerClock, formatVolume, toLocalDateKey } from '@/utils/baby-age';
+import {
+  formatTimerClock,
+  formatVolume,
+  getBabyAgeBreakdown,
+  toLocalDateKey,
+} from '@/utils/baby-age';
 
 const WIDGET_META: Record<
   WidgetId,
@@ -64,7 +70,7 @@ const WIDGET_META: Record<
   },
   mom_care: {
     title: 'Mom Water & Drops',
-    subtitle: 'Hydration progress & daily drops',
+    subtitle: 'Hydration progress & daily D3',
     icon: 'heart',
     sizes: ['small', 'medium'],
   },
@@ -83,9 +89,17 @@ const WIDGET_META: Record<
 };
 
 export function useResolvedWidgetPrefs(): WidgetPreference[] {
-  const { settings } = useApp();
+  const { settings, profile } = useApp();
   const saved = settings.widgetPrefs;
-  if (!saved || saved.length === 0) return DEFAULT_WIDGET_PREFS;
+  if (!saved || saved.length === 0) {
+    const months = profile ? getBabyAgeBreakdown(profile.dob).months : 0;
+    if (months < 6) {
+      return DEFAULT_WIDGET_PREFS.map((def) =>
+        def.id === 'nursing_timer' ? { ...def, enabled: true } : def
+      );
+    }
+    return DEFAULT_WIDGET_PREFS;
+  }
   const map = new Map(saved.map((p) => [p.id, p]));
   return DEFAULT_WIDGET_PREFS.map((def) => map.get(def.id) ?? def);
 }
@@ -97,7 +111,7 @@ export function HomeWidgetBoard({
 }: {
   onOpenVaccines: () => void;
   onOpenStudio: () => void;
-  onToast: (msg: string) => void;
+  onToast: (msg: string, undo?: () => void) => void;
 }) {
   const theme = useTheme();
   const { settings } = useApp();
@@ -110,7 +124,6 @@ export function HomeWidgetBoard({
     return true;
   });
 
-  // Group consecutive small widgets into clean 2-column rows
   const rows: WidgetPreference[][] = [];
   let pendingSmall: WidgetPreference[] = [];
   for (const item of activePrefs) {
@@ -199,15 +212,18 @@ export function HomeWidgetBoard({
 export function WidgetCard({
   id,
   size,
+  previewMode = false,
   onOpenVaccines,
   onToast,
 }: {
   id: WidgetId;
   size: WidgetSize;
+  previewMode?: boolean;
   onOpenVaccines?: () => void;
-  onToast?: (msg: string) => void;
+  onToast?: (msg: string, undo?: () => void) => void;
 }) {
   const theme = useTheme();
+  const isDark = useIsDarkMode();
   const router = useRouter();
   const {
     profile,
@@ -220,13 +236,23 @@ export function WidgetCard({
     activeTimer,
     vaccineRecords,
     addDiaperLog,
+    deleteDiaperLog,
     adjustMomWater,
+    toggleDailyChecklist,
   } = useApp();
+
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (id !== 'nursing_timer' || !activeTimer?.isRunning) return;
+    const iv = setInterval(() => setTick((n) => n + 1), 1000);
+    return () => clearInterval(iv);
+  }, [id, activeTimer?.isRunning]);
 
   const now = new Date();
   const todayKey = toLocalDateKey(now);
   const summary = computeTodaySummary(feedLogs, diaperLogs, profile, now);
   const vaccineSummary = profile ? getNextPriorityVaccines(profile.dob, vaccineRecords, now) : null;
+  const ageDays = profile ? getBabyAgeBreakdown(profile.dob, now).totalDays : 99;
   const checklist = checklists[todayKey];
   const momWater = checklist?.momWaterGlasses ?? 0;
   const todayMeals = mealLogs.filter((m) => m.dateKey === todayKey);
@@ -239,9 +265,15 @@ export function WidgetCard({
   const isSmall = size === 'small';
   const isLarge = size === 'large';
 
-  const nextDue = vaccineSummary?.overdue[0] ?? vaccineSummary?.dueSoon[0] ?? vaccineSummary?.nextMilestoneItems[0] ?? null;
+  const nextDue =
+    vaccineSummary?.overdue[0] ??
+    vaccineSummary?.dueSoon[0] ??
+    vaccineSummary?.nextMilestoneItems[0] ??
+    null;
   const vacUrgent = (vaccineSummary?.overdue.length ?? 0) > 0;
   const vacDueSoon = (vaccineSummary?.dueSoon.length ?? 0) > 0;
+  const isBirthConfirmOnly =
+    !vacUrgent && vacDueSoon && ageDays < 30 && nextDue?.item.stageLabel === 'At Birth';
 
   const timerElapsed = activeTimer
     ? activeTimer.leftAccumulatedSeconds +
@@ -259,23 +291,48 @@ export function WidgetCard({
     {
       backgroundColor: theme.surface,
       borderColor: id === 'vaccines' && vacUrgent ? theme.danger : theme.border,
-      boxShadow: Shadows.card,
+      boxShadow: isDark ? Shadows.none : Shadows.card,
       minHeight: isSmall ? 128 : isLarge ? 168 : 88,
     },
   ];
 
+  const guardPress = (fn?: () => void) => {
+    if (previewMode) return;
+    fn?.();
+  };
+
   if (id === 'vaccines') {
-    const toneBg = vacUrgent ? theme.dangerSoft : vacDueSoon ? theme.eggSoft : theme.infoSoft;
-    const toneFg = vacUrgent ? theme.danger : vacDueSoon ? theme.egg : theme.info;
+    const toneBg = vacUrgent
+      ? theme.dangerSoft
+      : isBirthConfirmOnly
+        ? theme.infoSoft
+        : vacDueSoon
+          ? theme.eggSoft
+          : theme.lavenderSoft;
+    const toneFg = vacUrgent
+      ? theme.dangerText
+      : isBirthConfirmOnly
+        ? theme.infoText
+        : vacDueSoon
+          ? theme.eggText
+          : theme.lavenderText;
     return (
-      <Pressable accessibilityRole="button" onPress={onOpenVaccines} style={shell}>
+      <Pressable accessibilityRole="button" onPress={() => guardPress(onOpenVaccines)} style={shell}>
         <View style={styles.wTop}>
           <View style={[styles.wIcon, { backgroundColor: toneBg }]}>
             <AppIcon name="shield" size={16} color={toneFg} />
           </View>
           <Badge
-            label={vacUrgent ? 'OVERDUE' : vacDueSoon ? 'DUE SOON' : 'IAP'}
-            tone={vacUrgent ? 'danger' : vacDueSoon ? 'egg' : 'info'}
+            label={
+              vacUrgent
+                ? 'OVERDUE'
+                : isBirthConfirmOnly
+                  ? 'BIRTH'
+                  : vacDueSoon
+                    ? 'DUE SOON'
+                    : 'IAP'
+            }
+            tone={vacUrgent ? 'danger' : isBirthConfirmOnly ? 'info' : vacDueSoon ? 'egg' : 'lavender'}
           />
         </View>
         {isSmall ? (
@@ -284,7 +341,11 @@ export function WidgetCard({
               {nextDue ? nextDue.item.shortName : 'All Done'}
             </ThemedText>
             <ThemedText type="caption" style={{ color: toneFg, fontWeight: '600' }} numberOfLines={1}>
-              {nextDue ? nextDue.dueDateKey : `${vaccineSummary?.completedCount ?? 0} logged`}
+              {isBirthConfirmOnly
+                ? 'Confirm hospital'
+                : nextDue
+                  ? nextDue.dueDateKey
+                  : `${vaccineSummary?.completedCount ?? 0} logged`}
             </ThemedText>
           </View>
         ) : (
@@ -298,9 +359,11 @@ export function WidgetCard({
               </ThemedText>
             </View>
             <ThemedText type="caption" themeColor="textSecondary" numberOfLines={isLarge ? 3 : 1}>
-              {nextDue
-                ? `Due ${nextDue.dueDateKey} · ${nextDue.item.protectsAgainst}`
-                : 'Tap to review your full Indian pediatrician schedule.'}
+              {isBirthConfirmOnly
+                ? 'Check hospital discharge card to confirm birth shots.'
+                : nextDue
+                  ? `Due ${nextDue.dueDateKey} · ${nextDue.item.protectsAgainst}`
+                  : 'Tap to review your full Indian pediatrician schedule.'}
             </ThemedText>
             {isLarge && nextDue ? (
               <View style={[styles.wPillBox, { backgroundColor: toneBg }]}>
@@ -322,12 +385,12 @@ export function WidgetCard({
         ? 'Log first'
         : minsLeft === 0
           ? 'Due now'
-          : `In ${Math.floor(minsLeft / 60)}h ${minsLeft % 60}m`;
+          : `Due in ${Math.floor(minsLeft / 60)}h ${minsLeft % 60}m`;
     return (
-      <Pressable accessibilityRole="button" onPress={() => router.push('/log')} style={shell}>
+      <Pressable accessibilityRole="button" onPress={() => guardPress(() => router.push('/log'))} style={shell}>
         <View style={styles.wTop}>
           <View style={[styles.wIcon, { backgroundColor: theme.primarySoft }]}>
-            <AppIcon name="clock" size={16} color={theme.primary} />
+            <AppIcon name="clock" size={16} color={theme.primaryText} />
           </View>
           <Badge label={`Start ${summary.recommendedSide === 'left' ? 'L' : 'R'}`} tone="primary" />
         </View>
@@ -339,7 +402,7 @@ export function WidgetCard({
         </ThemedText>
         {isLarge ? (
           <View style={[styles.wPillBox, { backgroundColor: theme.primarySoft }]}>
-            <ThemedText type="caption" style={{ color: theme.primary, fontWeight: '600' }}>
+            <ThemedText type="caption" style={{ color: theme.primaryText, fontWeight: '600' }}>
               Tap to open background nursing timer or manual milk entry
             </ThemedText>
           </View>
@@ -350,18 +413,25 @@ export function WidgetCard({
 
   if (id === 'nursing_timer') {
     return (
-      <Pressable accessibilityRole="button" onPress={() => router.push('/log')} style={shell}>
+      <Pressable accessibilityRole="button" onPress={() => guardPress(() => router.push('/log'))} style={shell}>
         <View style={styles.wTop}>
           <View style={[styles.wIcon, { backgroundColor: activeTimer?.isRunning ? theme.primary : theme.primarySoft }]}>
-            <AppIcon name={activeTimer?.isRunning ? 'pause' : 'play'} size={16} color={activeTimer?.isRunning ? theme.onTint : theme.primary} />
+            <AppIcon
+              name={activeTimer?.isRunning ? 'pause' : 'play'}
+              size={16}
+              color={activeTimer?.isRunning ? theme.onTint : theme.primaryText}
+            />
           </View>
-          <Badge label={activeTimer?.isRunning ? 'LIVE' : 'TIMER'} tone={activeTimer?.isRunning ? 'primary' : 'neutral'} />
+          <Badge
+            label={activeTimer?.isRunning ? 'LIVE' : activeTimer ? 'PAUSED' : 'TIMER'}
+            tone={activeTimer?.isRunning ? 'veg' : activeTimer ? 'egg' : 'neutral'}
+          />
         </View>
         <ThemedText type="headline" style={{ fontVariant: ['tabular-nums'] }}>
           {activeTimer ? formatTimerClock(timerElapsed) : '00:00'}
         </ThemedText>
         <ThemedText type="caption" themeColor="textSecondary" numberOfLines={1}>
-          {activeTimer ? `${activeTimer.activeSide === 'left' ? 'Left' : 'Right'} side active` : 'Tap to start session'}
+          {activeTimer ? `${activeTimer.activeSide === 'left' ? 'Left' : 'Right'} side` : 'Tap to start session'}
         </ThemedText>
       </Pressable>
     );
@@ -369,10 +439,10 @@ export function WidgetCard({
 
   if (id === 'milk_balance') {
     return (
-      <Pressable accessibilityRole="button" onPress={() => router.push('/history')} style={shell}>
+      <Pressable accessibilityRole="button" onPress={() => guardPress(() => router.push('/history'))} style={shell}>
         <View style={styles.wTop}>
           <View style={[styles.wIcon, { backgroundColor: theme.vegSoft }]}>
-            <AppIcon name="log" size={16} color={theme.veg} />
+            <AppIcon name="log" size={16} color={theme.vegText} />
           </View>
           <ThemedText type="caption" themeColor="textMuted">
             {summary.feedCount} feeds
@@ -403,10 +473,10 @@ export function WidgetCard({
       <View style={shell}>
         <View style={styles.wTop}>
           <View style={[styles.wIcon, { backgroundColor: theme.infoSoft }]}>
-            <AppIcon name="water" size={16} color={theme.info} />
+            <AppIcon name="water" size={16} color={theme.infoText} />
           </View>
           <ThemedText type="caption" themeColor="textMuted">
-            Today
+            {previewMode ? 'Preview' : 'Today'}
           </ThemedText>
         </View>
         <ThemedText type="headline">
@@ -415,23 +485,25 @@ export function WidgetCard({
         <View style={styles.miniActionRow}>
           <Pressable
             accessibilityRole="button"
+            disabled={previewMode}
             onPress={() => {
-              addDiaperLog('wet');
-              onToast?.('Wet (pee) +1 logged!');
+              const entry = addDiaperLog('wet');
+              onToast?.('Wet (pee) +1 logged!', () => deleteDiaperLog(entry.id));
             }}
-            style={[styles.miniBtn, { backgroundColor: theme.infoSoft }]}>
-            <ThemedText type="caption" style={{ color: theme.info, fontWeight: '700' }}>
+            style={[styles.miniBtn, { backgroundColor: theme.infoSoft, opacity: previewMode ? 0.65 : 1 }]}>
+            <ThemedText type="caption" style={{ color: theme.infoText, fontWeight: '700' }}>
               +Pee
             </ThemedText>
           </Pressable>
           <Pressable
             accessibilityRole="button"
+            disabled={previewMode}
             onPress={() => {
-              addDiaperLog('dirty');
-              onToast?.('Dirty (poop) +1 logged!');
+              const entry = addDiaperLog('dirty');
+              onToast?.('Dirty (poop) +1 logged!', () => deleteDiaperLog(entry.id));
             }}
-            style={[styles.miniBtn, { backgroundColor: theme.eggSoft }]}>
-            <ThemedText type="caption" style={{ color: theme.egg, fontWeight: '700' }}>
+            style={[styles.miniBtn, { backgroundColor: theme.eggSoft, opacity: previewMode ? 0.65 : 1 }]}>
+            <ThemedText type="caption" style={{ color: theme.eggText, fontWeight: '700' }}>
               +Poop
             </ThemedText>
           </Pressable>
@@ -445,19 +517,38 @@ export function WidgetCard({
       <View style={shell}>
         <View style={styles.wTop}>
           <View style={[styles.wIcon, { backgroundColor: theme.primarySoft }]}>
-            <AppIcon name="heart" size={16} color={theme.primary} />
+            <AppIcon name="heart" size={16} color={theme.primaryText} />
           </View>
-          <Badge label={checklist?.vitD3Given ? 'D3 ✓' : 'D3'} tone={checklist?.vitD3Given ? 'veg' : 'neutral'} />
+          <Pressable
+            accessibilityRole="button"
+            disabled={previewMode}
+            hitSlop={6}
+            onPress={() => {
+              toggleDailyChecklist(todayKey, 'vitD3Given');
+              onToast?.(
+                !checklist?.vitD3Given ? 'Vitamin D3 checked!' : 'Vitamin D3 unchecked',
+                () => toggleDailyChecklist(todayKey, 'vitD3Given')
+              );
+            }}>
+            <Badge
+              label={checklist?.vitD3Given ? 'D3 ✓' : 'D3'}
+              tone={checklist?.vitD3Given ? 'veg' : 'neutral'}
+            />
+          </Pressable>
         </View>
         <ThemedText type="headline">{momWater} / 8 glasses</ThemedText>
         <Pressable
           accessibilityRole="button"
+          disabled={previewMode}
           onPress={() => {
             adjustMomWater(todayKey, 1);
-            onToast?.('Mom water +1 glass!');
+            onToast?.(
+              momWater + 1 >= 8 ? 'Water goal reached (8/8)!' : `Water ${momWater + 1}/8!`,
+              () => adjustMomWater(todayKey, -1)
+            );
           }}
-          style={[styles.miniBtn, { backgroundColor: theme.infoSoft }]}>
-          <ThemedText type="caption" style={{ color: theme.info, fontWeight: '700' }}>
+          style={[styles.miniBtn, { backgroundColor: theme.infoSoft, opacity: previewMode ? 0.65 : 1 }]}>
+          <ThemedText type="caption" style={{ color: theme.infoText, fontWeight: '700' }}>
             +1 Water Glass
           </ThemedText>
         </Pressable>
@@ -467,10 +558,10 @@ export function WidgetCard({
 
   if (id === 'meals') {
     return (
-      <Pressable accessibilityRole="button" onPress={() => router.push('/meals')} style={shell}>
+      <Pressable accessibilityRole="button" onPress={() => guardPress(() => router.push('/meals'))} style={shell}>
         <View style={styles.wTop}>
           <View style={[styles.wIcon, { backgroundColor: theme.vegSoft }]}>
-            <AppIcon name="meals" size={16} color={theme.veg} />
+            <AppIcon name="meals" size={16} color={theme.vegText} />
           </View>
           <Badge label="0–4 YRS" tone="veg" />
         </View>
@@ -482,8 +573,8 @@ export function WidgetCard({
         </ThemedText>
         {isLarge ? (
           <View style={[styles.wPillBox, { backgroundColor: theme.vegSoft }]}>
-            <ThemedText type="caption" style={{ color: theme.veg, fontWeight: '600' }}>
-              Tap to open today’s meal planner or cook with ingredients at home
+            <ThemedText type="caption" style={{ color: theme.vegText, fontWeight: '600' }}>
+              Tap to open today’s meal planner or pick pantry ingredients
             </ThemedText>
           </View>
         ) : null}
@@ -492,10 +583,10 @@ export function WidgetCard({
   }
 
   return (
-    <Pressable accessibilityRole="button" onPress={() => router.push('/growth')} style={shell}>
+    <Pressable accessibilityRole="button" onPress={() => guardPress(() => router.push('/growth'))} style={shell}>
       <View style={styles.wTop}>
         <View style={[styles.wIcon, { backgroundColor: theme.infoSoft }]}>
-          <AppIcon name="scale" size={16} color={theme.info} />
+          <AppIcon name="scale" size={16} color={theme.infoText} />
         </View>
         <ThemedText type="caption" themeColor="textMuted">
           {growthLogs.length} entries
@@ -519,66 +610,168 @@ export function WidgetStudioModal({
   onClose: () => void;
 }) {
   const theme = useTheme();
-  const { updateSettings } = useApp();
+  const { settings, updateSettings } = useApp();
   const prefs = useResolvedWidgetPrefs();
-  const [previewSize, setPreviewSize] = useState<WidgetSize>('small');
+  const [selectedPreviewId, setSelectedPreviewId] = useState<WidgetId>('next_feed');
+  const [previewSize, setPreviewSize] = useState<WidgetSize>('medium');
   const [toast, setToast] = useState<string | null>(null);
 
   const flash = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 2200);
+    setTimeout(() => setToast(null), 2400);
   };
 
   const patchWidget = (id: WidgetId, patch: Partial<WidgetPreference>) => {
     const next = prefs.map((p) => (p.id === id ? { ...p, ...patch } : p));
-    updateSettings({ widgetPrefs: next });
+    const extra: Partial<typeof settings> = {};
+    if (patch.enabled === true && id === 'diapers' && settings.diaperTrackingEnabled === false) {
+      extra.diaperTrackingEnabled = true;
+    }
+    if (patch.enabled === true && id === 'vaccines' && settings.vaccineTrackingEnabled === false) {
+      extra.vaccineTrackingEnabled = true;
+    }
+    updateSettings({ widgetPrefs: next, ...extra });
   };
+
+  const previewMeta = WIDGET_META[selectedPreviewId];
+  const livePreviewSize: WidgetSize = previewMeta.sizes.includes(previewSize)
+    ? previewSize
+    : previewMeta.sizes[previewMeta.sizes.length - 1];
+
+  const homeWidgetHelp =
+    Platform.OS === 'ios'
+      ? 'iOS: Long-press any empty space on your iPhone home screen → tap Edit / + in the top-left → search Nourish → add any widget size.'
+      : 'Android: Long-press any empty space on your home screen → tap Widgets → scroll to Nourish → drag any of the 4 resizable widgets onto your screen.';
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
       <SafeAreaView style={[styles.safe, { backgroundColor: theme.background }]}>
         <View style={[styles.modalHeader, { borderBottomColor: theme.border }]}>
           <View style={{ flex: 1 }}>
-            <ThemedText type="subtitle">Widget Studio (All Sizes)</ThemedText>
+            <ThemedText type="subtitle">Widget Studio</ThemedText>
             <ThemedText type="caption" themeColor="textSecondary">
-              Choose widgets & resize Small, Medium, or Large on Home
+              Customize cards & sizes shown on Home
             </ThemedText>
           </View>
           <Pressable
             accessibilityRole="button"
+            hitSlop={8}
             onPress={onClose}
             style={[styles.closeBtn, { backgroundColor: theme.backgroundElement }]}>
             <AppIcon name="close" size={20} color={theme.text} />
           </Pressable>
         </View>
 
+        {/* Single Sticky Read-Only Preview at Top */}
+        <View style={[styles.stickyPreview, { backgroundColor: theme.backgroundElement, borderBottomColor: theme.border }]}>
+          <View style={styles.rowBetween}>
+            <ThemedText type="caption" style={{ fontWeight: '700', color: theme.textSecondary }}>
+              PREVIEW · {previewMeta.title.toUpperCase()}
+            </ThemedText>
+            <View style={{ flexDirection: 'row', gap: 4 }}>
+              {previewMeta.sizes.map((sz) => (
+                <Chip
+                  key={sz}
+                  label={sz === 'small' ? 'S' : sz === 'medium' ? 'M' : 'L'}
+                  selected={livePreviewSize === sz}
+                  onPress={() => setPreviewSize(sz)}
+                />
+              ))}
+            </View>
+          </View>
+          <View style={livePreviewSize === 'small' ? { width: '54%', alignSelf: 'center' } : undefined}>
+            <WidgetCard id={selectedPreviewId} size={livePreviewSize} previewMode />
+          </View>
+        </View>
+
         <ScrollView contentContainerStyle={styles.modalScroll}>
           <View style={styles.modalInner}>
-            <Card tone="infoSoft" style={{ gap: 6 }}>
+            <Card tone="infoSoft" style={{ gap: 4 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <AppIcon name="info" size={17} color={theme.info} />
-                <ThemedText type="smallBold" style={{ color: theme.info }}>
-                  Add to Your Phone’s Home Screen
+                <AppIcon name="info" size={16} color={theme.infoText} />
+                <ThemedText type="smallBold" style={{ color: theme.infoText }}>
+                  Add to Phone Home Screen
                 </ThemedText>
               </View>
               <ThemedText type="caption" themeColor="textSecondary">
-                Android: Long-press any empty space on your phone’s home screen → tap Widgets → scroll to Nourish → drag any of the 4 resizable widgets (All-in-One, Next Feed & Timer, Diapers & Water, or Vaccine Due Alerts) onto your screen.
+                {homeWidgetHelp}
               </ThemedText>
             </Card>
 
-            <View style={styles.rowBetween}>
-              <ThemedText type="smallBold">Preview size</ThemedText>
-              <View style={styles.chipRow}>
-                {(['small', 'medium', 'large'] as WidgetSize[]).map((sz) => (
-                  <Chip
-                    key={sz}
-                    label={sz === 'small' ? 'Small' : sz === 'medium' ? 'Medium' : 'Large'}
-                    selected={previewSize === sz}
-                    onPress={() => setPreviewSize(sz)}
-                  />
-                ))}
-              </View>
-            </View>
+            {/* Compact Widget Toggle + Size Rows */}
+            <Card style={{ gap: 0, paddingVertical: Spacing.one }}>
+              {prefs.map((pref, idx) => {
+                const meta = WIDGET_META[pref.id];
+                const isSelected = selectedPreviewId === pref.id;
+                return (
+                  <Pressable
+                    key={pref.id}
+                    accessibilityRole="button"
+                    onPress={() => setSelectedPreviewId(pref.id)}
+                    style={[
+                      styles.compactRow,
+                      idx > 0 ? { borderTopWidth: 1, borderTopColor: theme.border } : null,
+                      isSelected ? { backgroundColor: `${theme.primarySoft}88`, marginHorizontal: -Spacing.three, paddingHorizontal: Spacing.three } : null,
+                    ]}>
+                    <View style={[styles.wIcon, { backgroundColor: theme.backgroundElement }]}>
+                      <AppIcon name={meta.icon} size={16} color={isSelected ? theme.primaryText : theme.textSecondary} />
+                    </View>
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <ThemedText type="smallBold">{meta.title}</ThemedText>
+                      <View style={{ flexDirection: 'row', gap: 4, flexWrap: 'wrap' }}>
+                        {meta.sizes.map((sz) => (
+                          <Pressable
+                            key={sz}
+                            accessibilityRole="button"
+                            hitSlop={4}
+                            onPress={() => {
+                              setSelectedPreviewId(pref.id);
+                              patchWidget(pref.id, { size: sz, enabled: true });
+                              flash(`${meta.title} set to ${sz}`);
+                            }}
+                            style={[
+                              styles.miniSizePill,
+                              {
+                                backgroundColor:
+                                  pref.enabled && pref.size === sz
+                                    ? theme.vegSoft
+                                    : theme.backgroundElement,
+                              },
+                            ]}>
+                            <ThemedText
+                              type="caption"
+                              style={{
+                                color:
+                                  pref.enabled && pref.size === sz
+                                    ? theme.vegText
+                                    : theme.textMuted,
+                                fontWeight: '700',
+                                fontSize: 11,
+                              }}>
+                              {sz === 'small' ? 'S' : sz === 'medium' ? 'M' : 'L'}
+                            </ThemedText>
+                          </Pressable>
+                        ))}
+                      </View>
+                    </View>
+                    <Switch
+                      value={pref.enabled}
+                      onValueChange={(v) => {
+                        setSelectedPreviewId(pref.id);
+                        patchWidget(pref.id, { enabled: v });
+                        flash(
+                          v
+                            ? `${meta.title} enabled on Home`
+                            : `${meta.title} hidden from Home`
+                        );
+                      }}
+                      trackColor={{ false: theme.backgroundSelected, true: theme.primary }}
+                      thumbColor={theme.surface}
+                    />
+                  </Pressable>
+                );
+              })}
+            </Card>
 
             <Button
               title="Reset Default Layout"
@@ -590,55 +783,6 @@ export function WidgetStudioModal({
                 flash('Default widget layout restored!');
               }}
             />
-
-            {prefs.map((pref) => {
-              const meta = WIDGET_META[pref.id];
-              const liveSize: WidgetSize = meta.sizes.includes(previewSize)
-                ? previewSize
-                : meta.sizes[meta.sizes.length - 1];
-              return (
-                <Card key={pref.id} style={{ gap: Spacing.two }}>
-                  <View style={styles.rowBetween}>
-                    <View style={{ flex: 1 }}>
-                      <ThemedText type="headline">{meta.title}</ThemedText>
-                      <ThemedText type="caption" themeColor="textSecondary">
-                        {meta.subtitle}
-                      </ThemedText>
-                    </View>
-                    <Switch
-                      value={pref.enabled}
-                      onValueChange={(v) => {
-                        patchWidget(pref.id, { enabled: v });
-                        flash(`${meta.title} ${v ? 'added to' : 'hidden from'} Home`);
-                      }}
-                      trackColor={{ true: theme.primary }}
-                    />
-                  </View>
-
-                  <View style={styles.chipRow}>
-                    <ThemedText type="caption" themeColor="textMuted" style={{ alignSelf: 'center' }}>
-                      Home size:
-                    </ThemedText>
-                    {meta.sizes.map((sz) => (
-                      <Chip
-                        key={sz}
-                        label={sz === 'small' ? 'S' : sz === 'medium' ? 'M' : 'L'}
-                        selected={pref.size === sz}
-                        onPress={() => {
-                          patchWidget(pref.id, { size: sz, enabled: true });
-                          flash(`${meta.title} set to ${sz}`);
-                        }}
-                        tone="veg"
-                      />
-                    ))}
-                  </View>
-
-                  <View style={liveSize === 'small' ? { width: '52%' } : undefined}>
-                    <WidgetCard id={pref.id} size={liveSize} onToast={flash} />
-                  </View>
-                </Card>
-              );
-            })}
           </View>
         </ScrollView>
 
@@ -668,7 +812,7 @@ const styles = StyleSheet.create({
   fullSlot: { flex: 1 },
   addSlot: {
     minHeight: 128,
-    borderRadius: Radius.lg,
+    borderRadius: Radius.tile,
     borderCurve: 'continuous',
     borderWidth: 1,
     borderStyle: 'dashed',
@@ -677,7 +821,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   widgetShell: {
-    borderRadius: Radius.lg,
+    borderRadius: Radius.tile,
     borderCurve: 'continuous',
     borderWidth: 1,
     padding: Spacing.three + 2,
@@ -721,7 +865,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: Spacing.two,
   },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   modalHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -729,6 +872,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.four,
     paddingVertical: Spacing.three,
     borderBottomWidth: 1,
+  },
+  stickyPreview: {
+    paddingHorizontal: Spacing.four,
+    paddingVertical: Spacing.three,
+    borderBottomWidth: 1,
+    gap: Spacing.two,
   },
   closeBtn: {
     width: 36,
@@ -746,5 +895,20 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: MaxContentWidth,
     gap: Spacing.three,
+  },
+  compactRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three,
+    paddingVertical: Spacing.three,
+    borderRadius: Radius.sm,
+  },
+  miniSizePill: {
+    minWidth: 28,
+    height: 24,
+    borderRadius: Radius.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 6,
   },
 });

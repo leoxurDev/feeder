@@ -14,7 +14,7 @@ export const AGE_STAGES: AgeStageInfo[] = [
     keyNutrients: ['Hydration', 'Fat / DHA', 'Vitamin D3 (drops)', 'Lactose'],
     safetyRules: [
       'No plain water before 6 months (unless pediatrician advises)',
-      'No honey, sugar/jaggery water, gripe water, or janam ghutti',
+      'No honey, sugar/jaggery water, gripe water, or herbal tonics',
       'Ask your pediatrician about Vitamin D3 drops (IAP recommends 400 IU/day)',
     ],
     dailyTarget: { caloriesKcal: 520, proteinG: 9, ironMg: 0.3, calciumMg: 210 },
@@ -46,7 +46,7 @@ export const AGE_STAGES: AgeStageInfo[] = [
     title: 'Iron-Rich Mashed Combos',
     summary: 'Move from runny purees to thicker mashed combinations with dal, grains, and veggies.',
     milkGuidance: 'Continue breastfeeding or formula (~4–5 feeds/day).',
-    mealsPerDay: '2–3 mashed meals/day (½ katori each)',
+    mealsPerDay: '2–3 mashed meals/day (½ small bowl each)',
     keyNutrients: ['Iron + Vitamin C', 'Protein', 'Calcium', 'Folate'],
     safetyRules: [
       'No added salt, sugar, or honey under 12 months',
@@ -64,12 +64,12 @@ export const AGE_STAGES: AgeStageInfo[] = [
     title: 'Soft Finger Foods',
     summary: 'Encourage chewing and pincer grasp with soft, mashable finger foods and lumps.',
     milkGuidance: 'Milk feeds (~3–4/day) now share space with solid meals.',
-    mealsPerDay: '3 meals + 1 snack/day (½–¾ katori)',
+    mealsPerDay: '3 meals + 1 snack/day (½–¾ small bowl)',
     keyNutrients: ['Iron', 'Protein', 'Calcium', 'Omega-3 / DHA'],
     safetyRules: [
       'Quarter grapes/cherry tomatoes; flatten chickpeas/peas to prevent choking',
       'Still no honey, added salt, sugar, or whole nuts',
-      'Practice sipping water from an open katori or straw cup',
+      'Practice sipping water from an open cup or straw cup',
     ],
     dailyTarget: { caloriesKcal: 760, proteinG: 13, ironMg: 8, calciumMg: 300 },
   },
@@ -117,7 +117,7 @@ export const AGE_STAGES: AgeStageInfo[] = [
     maxMonths: 36,
     title: 'Active Toddler Plate',
     summary: 'Build colorful, varied plates for energy, immunity, gut health, and steady growth.',
-    milkGuidance: 'Dairy counts include milk, curd/dahi, buttermilk, and paneer (max 400–500 ml milk).',
+    milkGuidance: 'Dairy counts include milk, plain curd, buttermilk, and cottage cheese (max 400–500 ml milk).',
     mealsPerDay: '3 meals + 2 nutritious snacks',
     keyNutrients: ['Protein', 'Fiber', 'Vitamin B12', 'Vitamin D'],
     safetyRules: [

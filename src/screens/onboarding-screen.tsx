@@ -14,13 +14,14 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Chip } from '@/components/ui/chip';
 import { ClearableInput } from '@/components/ui/clearable-input';
+import { CuteBabyAvatar } from '@/components/ui/cute-baby-avatar';
 import { KeyboardScreen } from '@/components/ui/keyboard-screen';
 import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { LANGUAGE_OPTIONS } from '@/i18n/translations';
 import { useApp, useT } from '@/store/app-context';
 import type { DietPreference, FeedMode, Gender, RegionPreference } from '@/types/models';
-import { toLocalDateKey } from '@/utils/baby-age';
+import { getBabyAgeBreakdown, toLocalDateKey } from '@/utils/baby-age';
 
 function dateDaysAgo(days: number): string {
   const d = new Date();
@@ -31,7 +32,8 @@ function dateDaysAgo(days: number): string {
 export function OnboardingScreen() {
   const theme = useTheme();
   const t = useT();
-  const { settings, updateSettings, saveProfile, addGrowthEntry, loadDemoData } = useApp();
+  const { settings, updateSettings, saveProfile, addGrowthEntry, loadDemoData, logVaccinesBatch } =
+    useApp();
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [name, setName] = useState('');
@@ -41,8 +43,14 @@ export function OnboardingScreen() {
   const [feedMode, setFeedMode] = useState<FeedMode>('mixed');
   const [diet, setDiet] = useState<DietPreference>('non_veg');
   const [region, setRegion] = useState<RegionPreference>('both');
+  const [birthShotsGiven, setBirthShotsGiven] = useState(false);
   const [seedDemo, setSeedDemo] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const agePreview = /^\d{4}-\d{2}-\d{2}$/.test(dob.trim())
+    ? getBabyAgeBreakdown(dob.trim())
+    : null;
+  const isNewbornUnder30d = agePreview !== null && agePreview.totalDays >= 0 && agePreview.totalDays < 30;
 
   const validateStep1 = () => {
     if (!name.trim()) {
@@ -53,13 +61,18 @@ export function OnboardingScreen() {
       setError('Use date format YYYY-MM-DD (or tap a quick preset below).');
       return false;
     }
+    const weight = Number.parseFloat(birthWeight);
+    if (!Number.isFinite(weight) || weight < 0.5 || weight > 10) {
+      setError('Enter a valid birth weight between 0.5 kg and 10.0 kg.');
+      return false;
+    }
     setError(null);
     return true;
   };
 
   const handleFinish = () => {
     const weight = Number.parseFloat(birthWeight);
-    const validWeight = Number.isFinite(weight) && weight > 0.5 && weight < 25 ? weight : 3.0;
+    const validWeight = Number.isFinite(weight) && weight >= 0.5 && weight <= 10 ? weight : 3.0;
 
     saveProfile({
       name: name.trim(),
@@ -70,6 +83,15 @@ export function OnboardingScreen() {
       dietPreference: diet,
       regionPreference: region,
     });
+
+    if (isNewbornUnder30d && birthShotsGiven) {
+      const birthDate = dob.trim();
+      logVaccinesBatch([
+        { vaccineId: 'bcg_0', givenDate: birthDate, clinicNote: 'Hospital birth dose' },
+        { vaccineId: 'hepb_0', givenDate: birthDate, clinicNote: 'Hospital birth dose' },
+        { vaccineId: 'opv_0', givenDate: birthDate, clinicNote: 'Hospital birth dose' },
+      ]);
+    }
 
     if (seedDemo) {
       loadDemoData();
@@ -98,9 +120,7 @@ export function OnboardingScreen() {
             </View>
 
             <View style={styles.hero}>
-              <View style={[styles.logoCircle, { backgroundColor: theme.primarySoft }]}>
-                <AppIcon name="heart" size={28} color={theme.primary} />
-              </View>
+              <CuteBabyAvatar size={64} />
               <ThemedText type="title">Welcome to {t.appName}</ThemedText>
               <ThemedText type="default" themeColor="textSecondary">
                 Calm milk tracking, feeding guides, 0–4 yr meal plans, and a caring AI assistant — saved privately on your device.
@@ -114,7 +134,7 @@ export function OnboardingScreen() {
                 <View style={styles.field}>
                   <ThemedText type="smallBold">{t.languageTitle}</ThemedText>
                   <View style={styles.chipWrap}>
-                    {LANGUAGE_OPTIONS.slice(0, 5).map((lang) => (
+                    {LANGUAGE_OPTIONS.map((lang) => (
                       <Chip
                         key={lang.code}
                         label={lang.code === 'en' ? 'English' : lang.nativeLabel}
@@ -124,14 +144,19 @@ export function OnboardingScreen() {
                       />
                     ))}
                   </View>
+                  {settings.language !== 'en' && settings.language !== 'ta' ? (
+                    <ThemedText type="caption" themeColor="textMuted">
+                      Core tabs, tour & AI replies use this language. Some detailed recipes remain in English for now.
+                    </ThemedText>
+                  ) : null}
                 </View>
 
                 <View style={styles.field}>
                   <ThemedText type="smallBold">Baby Name or Nickname</ThemedText>
                   <ClearableInput
                     value={name}
-                    onChangeText={(t) => {
-                      setName(t);
+                    onChangeText={(txt) => {
+                      setName(txt);
                       setError(null);
                     }}
                     placeholder="e.g., Diya, Noah, Aarav, Leo"
@@ -142,8 +167,8 @@ export function OnboardingScreen() {
                   <ThemedText type="smallBold">Date of Birth (YYYY-MM-DD)</ThemedText>
                   <ClearableInput
                     value={dob}
-                    onChangeText={(t) => {
-                      setDob(t);
+                    onChangeText={(txt) => {
+                      setDob(txt);
                       setError(null);
                     }}
                     placeholder="2026-12-10"
@@ -151,6 +176,7 @@ export function OnboardingScreen() {
                   />
                   <View style={styles.chipWrap}>
                     <Chip label="Today" selected={dob === dateDaysAgo(0)} onPress={() => setDob(dateDaysAgo(0))} />
+                    <Chip label="10 days" selected={dob === dateDaysAgo(10)} onPress={() => setDob(dateDaysAgo(10))} />
                     <Chip label="2 weeks" selected={dob === dateDaysAgo(14)} onPress={() => setDob(dateDaysAgo(14))} />
                     <Chip label="6 months" selected={dob === dateDaysAgo(185)} onPress={() => setDob(dateDaysAgo(185))} />
                     <Chip label="1.5 yrs" selected={dob === dateDaysAgo(550)} onPress={() => setDob(dateDaysAgo(550))} />
@@ -161,14 +187,17 @@ export function OnboardingScreen() {
                   <ThemedText type="smallBold">Birth Weight (kg)</ThemedText>
                   <ClearableInput
                     value={birthWeight}
-                    onChangeText={setBirthWeight}
+                    onChangeText={(txt) => {
+                      setBirthWeight(txt);
+                      setError(null);
+                    }}
                     placeholder="3.1"
                     keyboardType="decimal-pad"
                   />
                 </View>
 
                 <View style={styles.field}>
-                  <ThemedText type="smallBold">Profile Tag</ThemedText>
+                  <ThemedText type="smallBold">Baby is a...</ThemedText>
                   <View style={styles.chipWrap}>
                     <Chip label="Baby Girl" selected={gender === 'girl'} onPress={() => setGender('girl')} />
                     <Chip label="Baby Boy" selected={gender === 'boy'} onPress={() => setGender('boy')} />
@@ -176,8 +205,36 @@ export function OnboardingScreen() {
                   </View>
                 </View>
 
+                {isNewbornUnder30d ? (
+                  <Pressable
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: birthShotsGiven }}
+                    onPress={() => setBirthShotsGiven((v) => !v)}
+                    style={[
+                      styles.demoToggle,
+                      {
+                        backgroundColor: birthShotsGiven ? theme.vegSoft : theme.infoSoft,
+                        borderColor: birthShotsGiven ? theme.veg : theme.border,
+                      },
+                    ]}>
+                    <AppIcon
+                      name={birthShotsGiven ? 'checkCircle' : 'shield'}
+                      size={20}
+                      color={birthShotsGiven ? theme.vegText : theme.infoText}
+                    />
+                    <View style={styles.optionText}>
+                      <ThemedText type="smallBold">
+                        Hospital birth shots already given?
+                      </ThemedText>
+                      <ThemedText type="caption" themeColor="textSecondary">
+                        Optional — checks off BCG, Hep B-0 & OPV-0 on birth date.
+                      </ThemedText>
+                    </View>
+                  </Pressable>
+                ) : null}
+
                 {error ? (
-                  <ThemedText type="small" style={{ color: theme.danger }}>
+                  <ThemedText type="small" style={{ color: theme.dangerText }}>
                     {error}
                   </ThemedText>
                 ) : null}
@@ -248,7 +305,7 @@ export function OnboardingScreen() {
               <Card style={styles.card}>
                 <ThemedText type="section">Regional & Diet Preferences</ThemedText>
                 <ThemedText type="small" themeColor="textSecondary">
-                  Customize South Indian, North Indian, or Combined meal plans with Veg & Non-Veg options.
+                  For 6+ months solids — change anytime in Baby Settings.
                 </ThemedText>
 
                 <View style={styles.chipWrap}>
@@ -365,13 +422,6 @@ const styles = StyleSheet.create({
   },
   hero: {
     gap: Spacing.two,
-  },
-  logoCircle: {
-    width: 54,
-    height: 54,
-    borderRadius: Radius.full,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   card: {
     gap: Spacing.four,

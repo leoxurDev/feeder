@@ -62,7 +62,8 @@
                 "minHeight": 180,
                 "targetCellWidth": 4,
                 "targetCellHeight": 3,
-                "resizeMode": "both"
+                "resizeMode": "both",
+                "initialLayout": "./src/widgets/NourishDashboard.android.tsx"
               }
             },
             {
@@ -77,7 +78,8 @@
                 "minHeight": 110,
                 "targetCellWidth": 2,
                 "targetCellHeight": 2,
-                "resizeMode": "both"
+                "resizeMode": "both",
+                "initialLayout": "./src/widgets/NourishFeed.android.tsx"
               }
             },
             {
@@ -92,7 +94,8 @@
                 "minHeight": 110,
                 "targetCellWidth": 2,
                 "targetCellHeight": 2,
-                "resizeMode": "both"
+                "resizeMode": "both",
+                "initialLayout": "./src/widgets/NourishDiapers.android.tsx"
               }
             },
             {
@@ -107,7 +110,8 @@
                 "minHeight": 110,
                 "targetCellWidth": 4,
                 "targetCellHeight": 2,
-                "resizeMode": "both"
+                "resizeMode": "both",
+                "initialLayout": "./src/widgets/NourishVaccines.android.tsx"
               }
             }
           ]
