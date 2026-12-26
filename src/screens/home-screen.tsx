@@ -76,11 +76,14 @@ export function HomeScreenBody() {
 
   useEffect(() => {
     const id = setInterval(() => setTick((n) => n + 1), activeTimer?.isRunning ? 1000 : 30000);
+    return () => clearInterval(id);
+  }, [activeTimer?.isRunning]);
+
+  useEffect(() => {
     return () => {
-      clearInterval(id);
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
-  }, [activeTimer?.isRunning]);
+  }, []);
 
   const tapFeedback = () => {
     if (Platform.OS === 'ios') {
@@ -289,6 +292,7 @@ export function HomeScreenBody() {
                     </View>
                     <Pressable
                       accessibilityRole="button"
+                      accessibilityLabel="Open diaper changing guide"
                       hitSlop={6}
                       onPress={() => router.push('/guide/how-to-change-diaper')}>
                       <ThemedText type="caption" style={{ color: theme.infoText, fontWeight: '700' }}>
@@ -405,7 +409,11 @@ export function HomeScreenBody() {
                     hitSlop={4}
                     onPress={() => {
                       tapFeedback();
-                      const next = Math.min(16, momWater + 1);
+                      if (momWater >= 16) {
+                        flash('Maximum 16 glasses logged today');
+                        return;
+                      }
+                      const next = momWater + 1;
                       adjustMomWater(todayKey, 1);
                       flash(
                         next >= 8 ? `Water ${next}/8 — goal reached!` : `Water ${next}/8!`,
@@ -493,7 +501,7 @@ export function HomeScreenBody() {
                     size={20}
                     color={todayChecklist.vitD3Given ? theme.vegText : theme.eggText}
                   />
-                  <View>
+                  <View style={{ flex: 1, minWidth: 0 }}>
                     <ThemedText type="smallBold">Vitamin D3</ThemedText>
                     <ThemedText type="caption" themeColor="textMuted">
                       Daily newborn drop
@@ -521,7 +529,7 @@ export function HomeScreenBody() {
                     size={20}
                     color={todayChecklist.ironDropsGiven ? theme.primaryText : theme.infoText}
                   />
-                  <View>
+                  <View style={{ flex: 1, minWidth: 0 }}>
                     <ThemedText type="smallBold">Iron Drops</ThemedText>
                     <ThemedText type="caption" themeColor="textMuted">
                       Often 4–6m+ or advised
@@ -698,6 +706,7 @@ const styles = StyleSheet.create({
   },
   pillRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 6,
     marginTop: 2,
   },
@@ -707,9 +716,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.two,
     borderRadius: Radius.lg,
+    borderCurve: 'continuous',
     borderWidth: 1,
     gap: 2,
     minWidth: 58,
+    minHeight: 48,
   },
   livePill: {
     flexDirection: 'row',
@@ -769,15 +780,15 @@ const styles = StyleSheet.create({
   },
   inlineActionBtn: {
     paddingHorizontal: Spacing.three,
-    paddingVertical: 6,
+    paddingVertical: 8,
     borderRadius: Radius.full,
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 30,
+    minHeight: 38,
   },
   minusBtn: {
-    width: 30,
-    height: 30,
+    width: 36,
+    height: 36,
     borderRadius: Radius.full,
     alignItems: 'center',
     justifyContent: 'center',
@@ -801,20 +812,22 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   refreshBtn: {
-    width: 32,
-    height: 32,
+    width: 38,
+    height: 38,
     borderRadius: Radius.full,
     alignItems: 'center',
     justifyContent: 'center',
   },
   dropPill: {
     flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,
     paddingVertical: Spacing.three,
     paddingHorizontal: Spacing.three,
     borderRadius: Radius.lg,
+    borderCurve: 'continuous',
     borderWidth: 1.5,
   },
   compactRowCard: {
@@ -836,7 +849,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two + 2,
-    minHeight: 32,
+    minHeight: 42,
   },
   emptyCard: {
     alignItems: 'center',

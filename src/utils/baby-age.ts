@@ -147,8 +147,34 @@ export const AGE_STAGES: AgeStageInfo[] = [
   },
 ];
 
+export const ML_PER_OZ = 29.5735;
+
+const YMD_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const STRICT_NUMBER_PATTERN = /^\d+(\.\d+)?$/;
+
+export function isValidYmd(ymd: string): boolean {
+  const clean = ymd.trim();
+  if (!YMD_PATTERN.test(clean)) return false;
+  const [y, m, d] = clean.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
+}
+
+export function isFutureYmd(ymd: string, now: Date = new Date()): boolean {
+  if (!isValidYmd(ymd)) return false;
+  return ymd.trim() > toLocalDateKey(now);
+}
+
+export function parseStrictNumber(raw: string): number | null {
+  const clean = raw.trim();
+  if (!STRICT_NUMBER_PATTERN.test(clean)) return null;
+  const n = Number(clean);
+  return Number.isFinite(n) ? n : null;
+}
+
 export function toLocalDateKey(input: Date | string | number): string {
   const d = input instanceof Date ? input : new Date(input);
+  if (Number.isNaN(d.getTime())) return '';
   const year = d.getFullYear();
   const month = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
@@ -257,7 +283,9 @@ export function formatTimerClock(seconds: number): string {
 }
 
 export function formatElapsedSince(isoTimestamp: string, now: Date = new Date()): string {
-  const diffMins = Math.max(0, Math.floor((now.getTime() - new Date(isoTimestamp).getTime()) / 60000));
+  const ts = new Date(isoTimestamp).getTime();
+  if (!Number.isFinite(ts)) return '--';
+  const diffMins = Math.max(0, Math.floor((now.getTime() - ts) / 60000));
   if (diffMins < 1) return 'Just now';
   if (diffMins < 60) return `${diffMins}m ago`;
   const hrs = Math.floor(diffMins / 60);
@@ -267,7 +295,7 @@ export function formatElapsedSince(isoTimestamp: string, now: Date = new Date())
 
 export function formatVolume(volumeMl: number, unit: 'ml' | 'oz'): string {
   if (unit === 'oz') {
-    const oz = volumeMl / 29.5735;
+    const oz = volumeMl / ML_PER_OZ;
     return `${oz.toFixed(1)} oz`;
   }
   return `${Math.round(volumeMl)} ml`;
@@ -275,6 +303,7 @@ export function formatVolume(volumeMl: number, unit: 'ml' | 'oz'): string {
 
 export function formatTimeShort(isoTimestamp: string): string {
   const d = new Date(isoTimestamp);
+  if (Number.isNaN(d.getTime())) return '--';
   return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 

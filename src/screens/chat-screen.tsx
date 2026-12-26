@@ -51,7 +51,7 @@ export function ChatScreenBody() {
     chatMessages,
     settings,
     queuedChatPrompt,
-    consumeQueuedChatPrompt,
+    clearQueuedChatPrompt,
     appendChatMessages,
     clearChatMessages,
   } = useApp();
@@ -78,6 +78,7 @@ export function ChatScreenBody() {
   const chatMessagesRef = useRef(chatMessages);
   chatMessagesRef.current = chatMessages;
   const sendingRef = useRef(false);
+  const lastQueuedPromptRef = useRef<string | null>(null);
 
   const stopStreamAnimation = useCallback(() => {
     if (streamIntervalRef.current) {
@@ -140,7 +141,7 @@ export function ChatScreenBody() {
   );
 
   const handleSend = useCallback(
-    async (overrideText?: string, options?: { skipRedFlagCheck?: boolean }) => {
+    async (overrideText?: string) => {
       const text = (overrideText ?? draft).trim();
       if (!text || sendingRef.current) return;
 
@@ -155,17 +156,15 @@ export function ChatScreenBody() {
       };
 
       const immediateMessages: ChatMessage[] = [userMsg];
-      if (!options?.skipRedFlagCheck) {
-        const redFlag = detectRedFlags(text);
-        if (redFlag.isRedFlag) {
-          immediateMessages.push({
-            id: generateId('msg_rf'),
-            role: 'assistant',
-            text: `Urgent Safety Check: You mentioned ${redFlag.reasons.join(', ')}. Please contact your pediatrician right away or call emergency services (108 / 112 in India) — especially for young infants. Do not wait for an AI response before seeking care.`,
-            createdAt: new Date().toISOString(),
-            isRedFlagWarning: true,
-          });
-        }
+      const redFlag = detectRedFlags(text);
+      if (redFlag.isRedFlag) {
+        immediateMessages.push({
+          id: generateId('msg_rf'),
+          role: 'assistant',
+          text: `Urgent Safety Check: You mentioned ${redFlag.reasons.join(', ')}. Please contact your pediatrician right away or call emergency services (108 / 112 in India) — especially for young infants. Do not wait for an AI response before seeking care.`,
+          createdAt: new Date().toISOString(),
+          isRedFlagWarning: true,
+        });
       }
 
       appendChatMessages(immediateMessages);
@@ -206,6 +205,7 @@ export function ChatScreenBody() {
           feedLogs,
           diaperLogs,
           language: settings.language,
+          volumeUnit: settings.volumeUnit,
           signal: abortController.signal,
         });
         if (abortController.signal.aborted) return;
@@ -244,9 +244,9 @@ export function ChatScreenBody() {
       } finally {
         if (requestAbortRef.current === abortController) {
           requestAbortRef.current = null;
+          sendingRef.current = false;
+          setSending(false);
         }
-        sendingRef.current = false;
-        setSending(false);
       }
     },
     [
@@ -260,6 +260,7 @@ export function ChatScreenBody() {
       scrollToBottom,
       settings.geminiModelId,
       settings.language,
+      settings.volumeUnit,
       startSmoothReveal,
     ]
   );
@@ -284,11 +285,17 @@ export function ChatScreenBody() {
 
   useEffect(() => {
     if (!queuedChatPrompt || !checkedKey) return;
-    const prompt = consumeQueuedChatPrompt();
-    if (prompt) {
-      void handleSend(prompt, { skipRedFlagCheck: true });
+    if (lastQueuedPromptRef.current === queuedChatPrompt) return;
+    lastQueuedPromptRef.current = queuedChatPrompt;
+    clearQueuedChatPrompt();
+    void handleSend(queuedChatPrompt);
+  }, [checkedKey, clearQueuedChatPrompt, handleSend, queuedChatPrompt]);
+
+  useEffect(() => {
+    if (!queuedChatPrompt) {
+      lastQueuedPromptRef.current = null;
     }
-  }, [checkedKey, consumeQueuedChatPrompt, handleSend, queuedChatPrompt]);
+  }, [queuedChatPrompt]);
 
   const age = profile ? getBabyAgeBreakdown(profile.dob) : { months: 0, label: 'newborn' };
 
@@ -324,7 +331,7 @@ export function ChatScreenBody() {
 
   const handlePantryItems = (items: string[]) => {
     const prompt = buildKitchenPrompt(items, profile);
-    void handleSend(prompt, { skipRedFlagCheck: true });
+    void handleSend(prompt);
   };
 
   const handleCopy = async (msg: ChatMessage) => {
@@ -447,7 +454,7 @@ export function ChatScreenBody() {
                   PRIVACY-SAFE CONTEXT (NO NAME OR CONTACT INFO)
                 </ThemedText>
                 <ThemedText selectable type="caption" themeColor="textSecondary">
-                  {buildAnonymizedBabyContext(profile, feedLogs, diaperLogs, settings.language)}
+                  {buildAnonymizedBabyContext(profile, feedLogs, diaperLogs, settings.language, settings.volumeUnit)}
                 </ThemedText>
               </Card>
             </View>
@@ -589,7 +596,7 @@ export function ChatScreenBody() {
                     <View style={styles.bubbleFooter}>
                       <ThemedText
                         type="caption"
-                        style={{ color: isUser ? `${theme.onTint}CC` : theme.textMuted }}>
+                        style={{ color: isUser ? theme.onTint : theme.textMuted }}>
                         {formatTimeShort(item.createdAt)}
                       </ThemedText>
                       {!isUser ? (
@@ -806,8 +813,8 @@ const styles = StyleSheet.create({
   headerActions: { flexDirection: 'row', gap: Spacing.two },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, flexWrap: 'wrap' },
   iconBtn: {
-    width: 36,
-    height: 36,
+    width: 40,
+    height: 40,
     borderRadius: Radius.full,
     alignItems: 'center',
     justifyContent: 'center',
@@ -872,7 +879,7 @@ const styles = StyleSheet.create({
     gap: Spacing.three,
     marginTop: 2,
   },
-  bubbleActions: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three },
+  bubbleActions: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three, flexWrap: 'wrap', justifyContent: 'flex-end' },
   copyBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   stripWrap: {
     flexGrow: 0,
@@ -890,7 +897,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   pillPrompt: {
-    height: 34,
+    minHeight: 38,
     justifyContent: 'center',
     paddingHorizontal: Spacing.three,
     borderRadius: Radius.full,
@@ -932,15 +939,15 @@ const styles = StyleSheet.create({
     minHeight: 40,
   },
   clearChatBtn: {
-    width: 24,
-    height: 24,
+    width: 32,
+    height: 32,
     borderRadius: Radius.full,
     alignItems: 'center',
     justifyContent: 'center',
   },
   sendBtn: {
-    width: 42,
-    height: 42,
+    width: 44,
+    height: 44,
     borderRadius: Radius.full,
     alignItems: 'center',
     justifyContent: 'center',

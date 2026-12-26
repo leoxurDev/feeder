@@ -3,6 +3,7 @@ import { ensureLocalStorage } from '@/services/install-local-storage';
 ensureLocalStorage();
 
 import { DEFAULT_GEMINI_MODEL } from '@/constants/ai';
+import { isPlainObject, stripDangerousKeys } from '@/utils/backup-validation';
 import type {
   ActiveBreastTimer,
   AppSettings,
@@ -81,7 +82,20 @@ export function readJson<T>(key: string, fallback: T): T {
   try {
     const raw = store.getItem(key);
     if (!raw) return fallback;
-    return JSON.parse(raw) as T;
+    const parsed: unknown = JSON.parse(raw);
+    if (Array.isArray(fallback)) {
+      return (Array.isArray(parsed) ? stripDangerousKeys(parsed) : fallback) as T;
+    }
+    if (isPlainObject(fallback)) {
+      return (isPlainObject(parsed) ? stripDangerousKeys(parsed) : fallback) as T;
+    }
+    if (fallback === null) {
+      return (parsed === null || isPlainObject(parsed) ? stripDangerousKeys(parsed) : fallback) as T;
+    }
+    if (typeof parsed !== typeof fallback) {
+      return fallback;
+    }
+    return parsed as T;
   } catch {
     return fallback;
   }
@@ -131,6 +145,30 @@ export function loadPersistedState(): PersistedStateSnapshot {
   }
 
   const savedSettings = readJson<Partial<AppSettings>>(STORAGE_KEYS.settings, {});
+  const safeWidgetPrefs = Array.isArray(savedSettings.widgetPrefs)
+    ? savedSettings.widgetPrefs.filter(
+        (p) =>
+          p &&
+          typeof p === 'object' &&
+          typeof p.id === 'string' &&
+          typeof p.enabled === 'boolean' &&
+          typeof p.size === 'string'
+      )
+    : undefined;
+  const safeHour =
+    typeof savedSettings.vitD3ReminderHour === 'number' &&
+    Number.isInteger(savedSettings.vitD3ReminderHour) &&
+    savedSettings.vitD3ReminderHour >= 0 &&
+    savedSettings.vitD3ReminderHour <= 23
+      ? savedSettings.vitD3ReminderHour
+      : DEFAULT_SETTINGS.vitD3ReminderHour;
+  const safeMinute =
+    typeof savedSettings.vitD3ReminderMinute === 'number' &&
+    Number.isInteger(savedSettings.vitD3ReminderMinute) &&
+    savedSettings.vitD3ReminderMinute >= 0 &&
+    savedSettings.vitD3ReminderMinute <= 59
+      ? savedSettings.vitD3ReminderMinute
+      : DEFAULT_SETTINGS.vitD3ReminderMinute;
 
   return {
     profile: readJson<BabyProfile | null>(STORAGE_KEYS.profile, null),
@@ -141,7 +179,16 @@ export function loadPersistedState(): PersistedStateSnapshot {
     triedFoods: readJson<Record<string, TriedFoodRecord>>(STORAGE_KEYS.triedFoods, {}),
     checklists: readJson<Record<string, DailyChecklist>>(STORAGE_KEYS.checklists, {}),
     chatMessages: readJson<ChatMessage[]>(STORAGE_KEYS.chatMessages, []),
-    settings: { ...DEFAULT_SETTINGS, ...savedSettings },
+    settings: {
+      ...DEFAULT_SETTINGS,
+      ...savedSettings,
+      vitD3ReminderHour: safeHour,
+      vitD3ReminderMinute: safeMinute,
+      widgetPrefs:
+        safeWidgetPrefs && safeWidgetPrefs.length > 0
+          ? safeWidgetPrefs
+          : DEFAULT_SETTINGS.widgetPrefs,
+    },
     activeTimer: readJson<ActiveBreastTimer | null>(STORAGE_KEYS.activeTimer, null),
     bookmarkedGuideIds: readJson<string[]>(STORAGE_KEYS.bookmarkedGuides, []),
     vaccineRecords: readJson<Record<string, VaccineRecord>>(STORAGE_KEYS.vaccineRecords, {}),

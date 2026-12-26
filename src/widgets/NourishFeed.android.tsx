@@ -31,8 +31,10 @@ function NourishFeedLayout(
   var dark = environment && environment.colorScheme === 'dark';
   var bg = dark ? '#171316' : '#FFF9F2';
   var textMain = dark ? '#F8F1EC' : '#2E2520';
-  var textMuted = dark ? '#A3938B' : '#5F5249';
-  var accent = props.timerRunning ? '#247F5A' : '#D45739';
+  var textMuted = dark ? '#AFA098' : '#6A5D53';
+  var onTint = dark ? '#171316' : '#FFFFFF';
+  var accentBg = props.timerRunning ? (dark ? '#6FD0A4' : '#247F5A') : (dark ? '#F18E74' : '#BA492E');
+  var accentText = props.timerRunning ? (dark ? '#8ADBB6' : '#1D6E4D') : (dark ? '#F6A58F' : '#B84429');
 
   return (
     <Column
@@ -44,13 +46,13 @@ function NourishFeedLayout(
         openURL('feeder://log'),
       ]}>
       <Row modifiers={[fillMaxWidth()]}>
-        <Column modifiers={[background(accent), cornerRadius(10), padding(8, 3, 8, 3)]}>
-          <Text color="#FFFFFF" style={{ fontSize: 10, fontWeight: 'bold' }}>
+        <Column modifiers={[background(accentBg), cornerRadius(10), padding(8, 3, 8, 3)]}>
+          <Text color={onTint} style={{ fontSize: 11, fontWeight: 'bold' }}>
             {props.timerRunning ? 'LIVE' : 'FEED'}
           </Text>
         </Column>
         <Spacer modifiers={[width(10)]} />
-        <Text color={textMuted} maxLines={1} style={{ fontSize: 10, fontWeight: 'bold' }}>
+        <Text color={textMuted} maxLines={1} style={{ fontSize: 11, fontWeight: 'bold' }}>
           {props.feedsToday + ' today'}
         </Text>
       </Row>
@@ -66,7 +68,7 @@ function NourishFeedLayout(
 
       <Spacer modifiers={[height(12)]} />
 
-      <Text color={accent} maxLines={1} style={{ fontSize: 12, fontWeight: 'bold' }}>
+      <Text color={accentText} maxLines={1} style={{ fontSize: 12, fontWeight: 'bold' }}>
         {'Start ' + props.sideLabel}
       </Text>
     </Column>

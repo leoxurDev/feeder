@@ -36,7 +36,7 @@ export const INDIAN_FOODS: FoodItem[] = [
       folateMcg: 48,
       omega3Note: 'Add 1 tsp roasted flaxseed (alsi) powder for extra plant omega-3',
     },
-    ingredients: ['4 tbsp rolled oats', '½ tsp soaked methi seeds', '1 tsp cow ghee', 'Milk or water', 'Pinch of jeera or jaggery'],
+    ingredients: ['4 tbsp rolled oats', '½ tsp soaked methi seeds', '1 tsp cow ghee', 'Milk or water', 'Pinch of cumin or jaggery'],
     prepSteps: [
       'Soak methi seeds overnight to soften bitterness.',
       'Dry-roast oats briefly, then simmer with water/milk and methi until soft.',
@@ -50,7 +50,7 @@ export const INDIAN_FOODS: FoodItem[] = [
   },
   {
     id: 'mom-ragi-almonds-malt',
-    name: 'Ragi & Roasted Jeera Malt (For Mom)',
+    name: 'Ragi & Roasted Cumin Malt (For Mom)',
     localNames: 'Nachni / Kezhvaragu Kanji',
     regionTag: 'South India',
     stageIds: ['0-6m'],
@@ -77,7 +77,7 @@ export const INDIAN_FOODS: FoodItem[] = [
       folateMcg: 38,
       omega3Note: 'Pair with soaked walnuts for ALA omega-3 support',
     },
-    ingredients: ['3 tbsp sprouted ragi flour', '1 cup milk/water', '1 tsp crushed almonds', 'Pinch of cardamom/jeera'],
+    ingredients: ['3 tbsp sprouted ragi flour', '1 cup milk/water', '1 tsp crushed almonds', 'Pinch of cardamom/cumin'],
     prepSteps: [
       'Whisk ragi flour in cold water with zero lumps.',
       'Cook on low flame for 5–6 minutes until glossy and thick.',
@@ -99,7 +99,7 @@ export const INDIAN_FOODS: FoodItem[] = [
     dietType: 'veg',
     mealSlots: ['lunch', 'dinner'],
     texture: 'mashed',
-    servingSize: '1 medium katori (for lactating mother)',
+    servingSize: '1 medium small bowl (for lactating mother)',
     nutrition: {
       caloriesKcal: 210,
       proteinG: 11.5,
@@ -117,11 +117,11 @@ export const INDIAN_FOODS: FoodItem[] = [
       folateMcg: 145,
       omega3Note: 'Low omega-3; eat seeds or fish elsewhere for DHA',
     },
-    ingredients: ['⅓ cup yellow moong dal', '1 handful moringa (drumstick) leaves', '3 cloves garlic', '½ tsp jeera & hing', '1 tsp ghee'],
+    ingredients: ['⅓ cup yellow moong dal', '1 handful moringa (drumstick) leaves', '3 cloves garlic', '½ tsp cumin & asafoetida', '1 tsp ghee'],
     prepSteps: [
       'Pressure-cook moong dal with turmeric and garlic until mushy.',
       'Simmer clean moringa leaves into the dal for 4 minutes.',
-      'Temper lightly with ghee, jeera, and hing.',
+      'Temper lightly with ghee, cumin, and asafoetida.',
     ],
     allergens: ['dairy'],
     chokingSafetyNote: 'For lactating mother only — helps postpartum iron and recovery.',
@@ -130,7 +130,7 @@ export const INDIAN_FOODS: FoodItem[] = [
   },
   {
     id: 'mom-egg-jeera-soup',
-    name: 'Warm Egg Drop Jeera Soup (For Mom)',
+    name: 'Warm Egg Drop Cumin Soup (For Mom)',
     localNames: 'Mutta Rasam / Egg Broth',
     regionTag: 'Pan-India',
     stageIds: ['0-6m'],
@@ -157,9 +157,9 @@ export const INDIAN_FOODS: FoodItem[] = [
       folateMcg: 46,
       omega3Note: 'Egg yolk supplies brain-supporting choline & gentle DHA',
     },
-    ingredients: ['2 eggs', '1½ cups water', 'Crushed black pepper & jeera', '2 cloves garlic', '1 tsp ghee'],
+    ingredients: ['2 eggs', '1½ cups water', 'Crushed black pepper & cumin', '2 cloves garlic', '1 tsp ghee'],
     prepSteps: [
-      'Simmer garlic, jeera, and pepper in water for 5 minutes.',
+      'Simmer garlic, cumin, and pepper in water for 5 minutes.',
       'Slowly drizzle beaten eggs while stirring gently until fully cooked.',
       'Serve warm with a squeeze of lemon.',
     ],
@@ -197,7 +197,7 @@ export const INDIAN_FOODS: FoodItem[] = [
       folateMcg: 18,
       omega3Note: 'Rich warming protein for postpartum tissue healing',
     },
-    ingredients: ['120g chicken with bone', '4 cloves garlic', '½ inch ginger', 'Pinch turmeric & jeera', 'Coriander leaves'],
+    ingredients: ['120g chicken with bone', '4 cloves garlic', '½ inch ginger', 'Pinch turmeric & cumin', 'Coriander leaves'],
     prepSteps: [
       'Simmer chicken gently with garlic, ginger, and turmeric for 25–30 minutes.',
       'Skim excess foam, crush soft meat gently, and drink warm.',
@@ -456,7 +456,7 @@ export const INDIAN_FOODS: FoodItem[] = [
     dietType: 'veg',
     mealSlots: ['lunch', 'dinner'],
     texture: 'mashed',
-    servingSize: '½ katori (~90 g)',
+    servingSize: '½ small bowl (~90 g)',
     nutrition: {
       caloriesKcal: 122,
       proteinG: 4.5,
@@ -474,7 +474,7 @@ export const INDIAN_FOODS: FoodItem[] = [
       folateMcg: 74,
       omega3Note: 'Add 2 drops lemon/tomato to boost spinach iron absorption',
     },
-    ingredients: ['2 tbsp rice', '1½ tbsp moong dal', '¼ cup finely chopped baby spinach', 'Tiny pinch jeera & turmeric', '½ tsp ghee'],
+    ingredients: ['2 tbsp rice', '1½ tbsp moong dal', '¼ cup finely chopped baby spinach', 'Tiny pinch cumin & turmeric', '½ tsp ghee'],
     prepSteps: [
       'Pressure-cook rice, dal, spinach, and turmeric until soft and creamy.',
       'Mash warmly with ghee and a gentle squeeze of tomato or orange juice.',
@@ -533,7 +533,7 @@ export const INDIAN_FOODS: FoodItem[] = [
     dietType: 'veg',
     mealSlots: ['morning', 'evening'],
     texture: 'mashed',
-    servingSize: '½ katori (~85 g)',
+    servingSize: '½ small bowl (~85 g)',
     nutrition: {
       caloriesKcal: 116,
       proteinG: 2.8,
@@ -609,7 +609,7 @@ export const INDIAN_FOODS: FoodItem[] = [
     dietType: 'non_veg',
     mealSlots: ['lunch', 'dinner'],
     texture: 'mashed',
-    servingSize: '½ katori (~85 g)',
+    servingSize: '½ small bowl (~85 g)',
     nutrition: {
       caloriesKcal: 126,
       proteinG: 7.8,
@@ -627,7 +627,7 @@ export const INDIAN_FOODS: FoodItem[] = [
       folateMcg: 14,
       omega3Note: 'Excellent DHA Omega-3 source for baby brain & eye development',
     },
-    ingredients: ['30 g low-mercury boneless fish fillet (pomfret/rohu/seer)', '3 tbsp soft mashed rice', 'Pinch turmeric & jeera', '½ tsp ghee'],
+    ingredients: ['30 g low-mercury boneless fish fillet (pomfret/rohu/seer)', '3 tbsp soft mashed rice', 'Pinch turmeric & cumin', '½ tsp ghee'],
     prepSteps: [
       'Steam fish with a pinch of turmeric until it flakes easily.',
       'Inspect carefully with clean fingertips TWICE to confirm zero tiny pin bones.',
@@ -651,7 +651,7 @@ export const INDIAN_FOODS: FoodItem[] = [
     dietType: 'veg',
     mealSlots: ['lunch', 'dinner'],
     texture: 'finger_food',
-    servingSize: '½ katori (~70 g)',
+    servingSize: '½ small bowl (~70 g)',
     nutrition: {
       caloriesKcal: 148,
       proteinG: 7.9,
@@ -669,7 +669,7 @@ export const INDIAN_FOODS: FoodItem[] = [
       folateMcg: 12,
       omega3Note: 'Calcium-dense dairy protein supporting bone growth',
     },
-    ingredients: ['40 g soft fresh homemade paneer', '2 tbsp finely grated tomato', 'Pinch haldi & jeera powder', '¼ tsp ghee'],
+    ingredients: ['40 g soft fresh homemade paneer', '2 tbsp finely grated tomato', 'Pinch turmeric & cumin powder', '¼ tsp ghee'],
     prepSteps: [
       'Sauté tomato lightly in ghee with a pinch of turmeric until soft.',
       'Crumble fresh paneer into tiny soft curds and warm for 2 minutes (do not overcook rubbery).',
@@ -708,7 +708,7 @@ export const INDIAN_FOODS: FoodItem[] = [
       folateMcg: 22,
       omega3Note: 'Great pincer-grasp self-feeding meal rich in calcium',
     },
-    ingredients: ['3 tbsp ragi + rice batter', '2 tbsp fresh thick curd (dahi)', '½ tsp ghee'],
+    ingredients: ['3 tbsp ragi + rice batter', '2 tbsp fresh thick curd', '½ tsp ghee'],
     prepSteps: [
       'Cook a soft, slightly thick dosa covered on low flame with ghee so edges stay tender.',
       'Cut into finger-sized soft strips for easy self-feeding alongside curd.',
@@ -728,7 +728,7 @@ export const INDIAN_FOODS: FoodItem[] = [
     dietType: 'veg',
     mealSlots: ['morning', 'evening'],
     texture: 'mashed',
-    servingSize: '½ katori (~90 g)',
+    servingSize: '½ small bowl (~90 g)',
     nutrition: {
       caloriesKcal: 134,
       proteinG: 3.5,
@@ -784,7 +784,7 @@ export const INDIAN_FOODS: FoodItem[] = [
       folateMcg: 24,
       omega3Note: 'Complete protein + choline, Vitamin D & B12 in one quick dish',
     },
-    ingredients: ['1 fresh whole egg', '1 tbsp milk or water', '¼ tsp cow ghee', 'Pinch haldi'],
+    ingredients: ['1 fresh whole egg', '1 tbsp milk or water', '¼ tsp cow ghee', 'Pinch turmeric'],
     prepSteps: [
       'Whisk egg with a spoon of milk for extra softness.',
       'Cook gently on low flame in ghee until completely set yet fluffy and moist.',
@@ -804,7 +804,7 @@ export const INDIAN_FOODS: FoodItem[] = [
     dietType: 'non_veg',
     mealSlots: ['lunch', 'dinner'],
     texture: 'mashed',
-    servingSize: '¾ katori (~115 g)',
+    servingSize: '¾ small bowl (~115 g)',
     nutrition: {
       caloriesKcal: 162,
       proteinG: 11.4,
@@ -836,7 +836,7 @@ export const INDIAN_FOODS: FoodItem[] = [
   // ==================== 12–18 MONTHS (TODDLER TRANSITION) ====================
   {
     id: 'phulka-dal-ghee-12m',
-    name: 'Soft Phulka Strips & Tadka Dal',
+    name: 'Soft Phulka Strips & Tempering Dal',
     localNames: 'Roti Dal / Chapati Paruppu',
     regionTag: 'North India',
     stageIds: ['12-18m', '18-24m', '24-36m'],
@@ -845,7 +845,7 @@ export const INDIAN_FOODS: FoodItem[] = [
     dietType: 'veg',
     mealSlots: ['lunch', 'dinner'],
     texture: 'family_meal',
-    servingSize: '1 soft phulka + ½ katori dal',
+    servingSize: '1 soft phulka + ½ small bowl dal',
     nutrition: {
       caloriesKcal: 198,
       proteinG: 7.4,
@@ -863,7 +863,7 @@ export const INDIAN_FOODS: FoodItem[] = [
       folateMcg: 85,
       omega3Note: 'Classic everyday amino-acid balance (wheat + lentil)',
     },
-    ingredients: ['1 small soft whole-wheat phulka', '½ katori cooked toor/masoor dal', '½ tsp ghee', 'Squeeze of lemon'],
+    ingredients: ['1 small soft whole-wheat phulka', '½ small bowl cooked toor/masoor dal', '½ tsp ghee', 'Squeeze of lemon'],
     prepSteps: [
       'Tear soft phulka into small bite-sized strips and soak lightly in warm dal.',
       'Add a drop of lemon and ghee right before serving.',
@@ -883,7 +883,7 @@ export const INDIAN_FOODS: FoodItem[] = [
     dietType: 'veg',
     mealSlots: ['morning', 'evening'],
     texture: 'family_meal',
-    servingSize: '¾ katori (~110 g)',
+    servingSize: '¾ small bowl (~110 g)',
     nutrition: {
       caloriesKcal: 175,
       proteinG: 4.4,
@@ -903,7 +903,7 @@ export const INDIAN_FOODS: FoodItem[] = [
     },
     ingredients: ['½ cup thick flattened rice (poha)', '2 tbsp grated carrot/potato', '1 tbsp finely powdered roasted peanut', 'Squeeze of lemon'],
     prepSteps: [
-      'Rinse poha soft and cook gently with diced soft veggies, jeera, and turmeric.',
+      'Rinse poha soft and cook gently with diced soft veggies, cumin, and turmeric.',
       'Stir in FINELY POWDERED peanut (never whole peanuts!) and fresh lemon juice.',
     ],
     allergens: ['peanut'],
@@ -912,7 +912,7 @@ export const INDIAN_FOODS: FoodItem[] = [
   },
   {
     id: 'curd-rice-pomegranate-12m',
-    name: 'Curd Rice with Mild Tadka',
+    name: 'Curd Rice with Mild Tempering',
     localNames: 'Thayir Sadam / Daddojanam',
     regionTag: 'South India',
     stageIds: ['12-18m', '18-24m', '24-36m'],
@@ -921,7 +921,7 @@ export const INDIAN_FOODS: FoodItem[] = [
     dietType: 'veg',
     mealSlots: ['lunch', 'evening'],
     texture: 'mashed',
-    servingSize: '¾ katori (~130 g)',
+    servingSize: '¾ small bowl (~130 g)',
     nutrition: {
       caloriesKcal: 172,
       proteinG: 5.4,
@@ -939,7 +939,7 @@ export const INDIAN_FOODS: FoodItem[] = [
       folateMcg: 16,
       omega3Note: 'Probiotic curd provides vital vegetarian Vitamin B12 & calcium',
     },
-    ingredients: ['⅓ cup overcooked soft rice', '⅓ cup fresh whole-milk curd (dahi)', '1 tbsp grated cucumber', 'Tiny ghee-jeera tadka'],
+    ingredients: ['⅓ cup overcooked soft rice', '⅓ cup fresh whole-milk curd', '1 tbsp grated cucumber', 'Tiny ghee-cumin tempering'],
     prepSteps: [
       'Mash warm rice slightly, cool to lukewarm, then fold in fresh curd and grated cucumber.',
       'Top with a mild ghee, mustard, and curry leaf temper.',
@@ -997,7 +997,7 @@ export const INDIAN_FOODS: FoodItem[] = [
     dietType: 'non_veg',
     mealSlots: ['lunch', 'dinner'],
     texture: 'family_meal',
-    servingSize: '¾ katori rice + 45 g chicken',
+    servingSize: '¾ small bowl rice + 45 g chicken',
     nutrition: {
       caloriesKcal: 215,
       proteinG: 14.5,
@@ -1037,7 +1037,7 @@ export const INDIAN_FOODS: FoodItem[] = [
     dietType: 'veg',
     mealSlots: ['lunch', 'dinner'],
     texture: 'family_meal',
-    servingSize: '1 small katori (~160 g)',
+    servingSize: '1 small small bowl (~160 g)',
     nutrition: {
       caloriesKcal: 235,
       proteinG: 8.6,
@@ -1055,7 +1055,7 @@ export const INDIAN_FOODS: FoodItem[] = [
       folateMcg: 98,
       omega3Note: 'Complete plant protein + gut-healthy prebiotic fiber',
     },
-    ingredients: ['½ katori soft-cooked rajma in tomato gravy', '½ katori soft steamed rice', '½ tsp ghee'],
+    ingredients: ['½ small bowl soft-cooked rajma in tomato gravy', '½ small bowl soft steamed rice', '½ tsp ghee'],
     prepSteps: [
       'Soak rajma overnight and pressure-cook extra soft until easily mashed between fingers.',
       'Lightly mash the beans in gravy and serve warm over rice with ghee.',
@@ -1075,7 +1075,7 @@ export const INDIAN_FOODS: FoodItem[] = [
     dietType: 'veg',
     mealSlots: ['lunch', 'dinner'],
     texture: 'family_meal',
-    servingSize: '1 mini roll + ½ katori palak paneer',
+    servingSize: '1 mini roll + ½ small bowl palak paneer',
     nutrition: {
       caloriesKcal: 248,
       proteinG: 11.2,
@@ -1095,7 +1095,7 @@ export const INDIAN_FOODS: FoodItem[] = [
     },
     ingredients: ['50 g soft paneer cubes', '⅓ cup mild palak puree', '1 small whole wheat phulka'],
     prepSteps: [
-      'Simmer blanched spinach puree gently with soft paneer and a pinch of jeera.',
+      'Simmer blanched spinach puree gently with soft paneer and a pinch of cumin.',
       'Serve as a dip or rolled softly inside a warm phulka.',
     ],
     allergens: ['dairy', 'gluten'],
@@ -1169,7 +1169,7 @@ export const INDIAN_FOODS: FoodItem[] = [
       folateMcg: 22,
       omega3Note: 'One of the richest natural toddler sources of DHA & Vitamin D',
     },
-    ingredients: ['50 g steamed boneless low-mercury fish', '1 small boiled potato', 'Coriander & mild jeera', '1 tsp ghee for tawa'],
+    ingredients: ['50 g steamed boneless low-mercury fish', '1 small boiled potato', 'Coriander & mild cumin', '1 tsp ghee for tawa'],
     prepSteps: [
       'Inspect steamed fish twice to ensure zero bones.',
       'Mash with boiled potato and herbs, shape into mini patties, and lightly pan-toast in ghee.',
@@ -1191,7 +1191,7 @@ export const INDIAN_FOODS: FoodItem[] = [
     dietType: 'veg',
     mealSlots: ['morning', 'lunch'],
     texture: 'family_meal',
-    servingSize: '3 mini idlis + ½ katori sambar',
+    servingSize: '3 mini idlis + ½ small bowl sambar',
     nutrition: {
       caloriesKcal: 238,
       proteinG: 8.1,
@@ -1209,7 +1209,7 @@ export const INDIAN_FOODS: FoodItem[] = [
       folateMcg: 68,
       omega3Note: 'Fermented batter + dal + mixed veggies make a balanced plate',
     },
-    ingredients: ['3 mini rice-urad idlis', '½ katori mild toor dal sambar with carrot, pumpkin & drumstick', '½ tsp ghee'],
+    ingredients: ['3 mini rice-urad idlis', '½ small bowl mild toor dal sambar with carrot, pumpkin & drumstick', '½ tsp ghee'],
     prepSteps: [
       'Warm soft vegetables inside mild non-spicy sambar.',
       'Dunk mini idlis lightly and drizzle ghee before serving.',
@@ -1220,7 +1220,7 @@ export const INDIAN_FOODS: FoodItem[] = [
   },
   {
     id: 'moong-chilla-curd-24m',
-    name: 'Veggie Moong Dal Chilla & Dahi',
+    name: 'Veggie Moong Dal Chilla & Curd',
     localNames: 'Pesarattu / Moong Pancake',
     regionTag: 'North India',
     stageIds: ['24-36m', '36-48m'],
@@ -1288,7 +1288,7 @@ export const INDIAN_FOODS: FoodItem[] = [
     ingredients: ['¾ cup cooked rice', '1 scrambled egg', '⅓ cup finely diced carrot, beans & capsicum', '1 tsp cold-pressed oil or ghee'],
     prepSteps: [
       'Stir-fry veggies gently until soft, toss in cooked rice and fluffy egg.',
-      'Season mildly with jeera, tiny pinch black pepper, and coriander.',
+      'Season mildly with cumin, tiny pinch black pepper, and coriander.',
     ],
     allergens: ['egg', 'dairy'],
     chokingSafetyNote: 'Dice vegetables small and ensure child sits upright while eating.',
@@ -1305,7 +1305,7 @@ export const INDIAN_FOODS: FoodItem[] = [
     dietType: 'non_veg',
     mealSlots: ['lunch', 'dinner'],
     texture: 'family_meal',
-    servingSize: '¾ katori stew + 1 soft appam/rice',
+    servingSize: '¾ small bowl stew + 1 soft appam/rice',
     nutrition: {
       caloriesKcal: 288,
       proteinG: 16.8,
@@ -1323,7 +1323,7 @@ export const INDIAN_FOODS: FoodItem[] = [
       folateMcg: 20,
       omega3Note: 'Outstanding heme iron, zinc, and Vitamin B12 for growing toddlers',
     },
-    ingredients: ['55 g tender boneless mutton', '¼ cup carrot & potato cubes', '½ cup thin coconut milk', 'Mild whole jeera & turmeric'],
+    ingredients: ['55 g tender boneless mutton', '¼ cup carrot & potato cubes', '½ cup thin coconut milk', 'Mild whole cumin & turmeric'],
     prepSteps: [
       'Pressure-cook mutton extra tender with veggies until melt-in-the-mouth soft.',
       'Finish on low flame with fresh coconut milk and serve over soft rice or idiyappam.',
@@ -1383,7 +1383,7 @@ export const INDIAN_FOODS: FoodItem[] = [
     dietType: 'veg',
     mealSlots: ['mid_morning', 'evening'],
     texture: 'family_meal',
-    servingSize: '¾ katori (~125 g)',
+    servingSize: '¾ small bowl (~125 g)',
     nutrition: {
       caloriesKcal: 186,
       proteinG: 9.8,
@@ -1401,7 +1401,7 @@ export const INDIAN_FOODS: FoodItem[] = [
       folateMcg: 138,
       omega3Note: 'Sprouting dramatically boosts Vitamin C and iron absorption',
     },
-    ingredients: ['½ cup steamed soft moong sprouts & chana', 'Finely diced cucumber & tomato', 'Lemon juice & mild jeera powder'],
+    ingredients: ['½ cup steamed soft moong sprouts & chana', 'Finely diced cucumber & tomato', 'Lemon juice & mild cumin powder'],
     prepSteps: [
       'Always steam sprouts gently for 5 minutes (safer for preschool tummies than raw).',
       'Toss with fresh veggies, coriander, and lemon juice.',
@@ -1459,7 +1459,7 @@ export const INDIAN_FOODS: FoodItem[] = [
     dietType: 'non_veg',
     mealSlots: ['lunch', 'dinner'],
     texture: 'family_meal',
-    servingSize: '2 mini cutlets + ¾ katori pulao',
+    servingSize: '2 mini cutlets + ¾ small bowl pulao',
     nutrition: {
       caloriesKcal: 318,
       proteinG: 19.2,
@@ -1480,7 +1480,7 @@ export const INDIAN_FOODS: FoodItem[] = [
     ingredients: ['60 g minced chicken', '¼ cup boiled potato & grated carrot', '½ cup mild pea-carrot pulao', '1 tsp ghee'],
     prepSteps: [
       'Shape seasoned minced chicken + veggie mash into mini tikkis and pan-cook through on low flame.',
-      'Serve alongside fragrant jeera-pea pulao and fresh cucumber slices.',
+      'Serve alongside fragrant cumin-pea pulao and fresh cucumber slices.',
     ],
     allergens: ['dairy'],
     chokingSafetyNote: 'Ensure chicken is cooked thoroughly to the center and stays moist.',
@@ -1525,7 +1525,7 @@ export const INDIAN_FOODS: FoodItem[] = [
   },
   {
     id: 'lauki-moong-soup-6m',
-    name: 'Lauki (Bottle Gourd) & Moong Mash',
+    name: 'Bottle gourd & Moong Mash',
     localNames: 'Suraikai / Dudhi Dal',
     regionTag: 'North India',
     stageIds: ['6-7m', '7-9m'],
@@ -1552,10 +1552,10 @@ export const INDIAN_FOODS: FoodItem[] = [
       folateMcg: 34,
       omega3Note: 'Cooling, hydrating summer tummy dish for Indian heat',
     },
-    ingredients: ['40 g peeled lauki cubes', '1½ tbsp moong dal', 'Pinch turmeric & jeera', '¼ tsp ghee'],
-    prepSteps: ['Pressure-cook peeled lauki and soaked dal until mushy.', 'Blend/mash smooth and stir in ¼ tsp ghee.'],
+    ingredients: ['40 g peeled bottle gourd cubes', '1½ tbsp moong dal', 'Pinch turmeric & cumin', '¼ tsp ghee'],
+    prepSteps: ['Pressure-cook peeled bottle gourd and soaked dal until mushy.', 'Blend/mash smooth and stir in ¼ tsp ghee.'],
     allergens: ['dairy'],
-    chokingSafetyNote: 'Remove spongy seed center before cooking lauki.',
+    chokingSafetyNote: 'Remove spongy seed center before cooking bottle gourd.',
     avoidUnder12m: 'No added salt.',
     highlightTag: 'Summer Hydration',
   },
@@ -1570,7 +1570,7 @@ export const INDIAN_FOODS: FoodItem[] = [
     dietType: 'veg',
     mealSlots: ['lunch', 'dinner'],
     texture: 'mashed',
-    servingSize: '½ katori (~95 g)',
+    servingSize: '½ small bowl (~95 g)',
     nutrition: {
       caloriesKcal: 128,
       proteinG: 4.3,
@@ -1641,7 +1641,7 @@ export const INDIAN_FOODS: FoodItem[] = [
     dietType: 'veg',
     mealSlots: ['lunch', 'dinner'],
     texture: 'mashed',
-    servingSize: '¾ katori (~115 g)',
+    servingSize: '¾ small bowl (~115 g)',
     nutrition: {
       caloriesKcal: 152,
       proteinG: 5.1,
@@ -1668,7 +1668,7 @@ export const INDIAN_FOODS: FoodItem[] = [
   },
   {
     id: 'besan-spinach-chilla-12m',
-    name: 'Soft Besan & Spinach Chilla',
+    name: 'Soft Gram Flour & Spinach Chilla',
     localNames: 'Gram Flour Pancake / Puda',
     regionTag: 'West India',
     stageIds: ['12-18m', '18-24m', '24-36m'],
@@ -1695,7 +1695,7 @@ export const INDIAN_FOODS: FoodItem[] = [
       folateMcg: 108,
       omega3Note: 'Gluten-free chickpea protein paired with vitamin-C tomato/curd',
     },
-    ingredients: ['¼ cup roasted besan', '2 tbsp finely chopped spinach & grated tomato', 'Pinch ajwain & haldi', '½ tsp ghee'],
+    ingredients: ['¼ cup roasted gram flour', '2 tbsp finely chopped spinach & grated tomato', 'Pinch carom seeds & turmeric', '½ tsp ghee'],
     prepSteps: ['Whisk smooth lump-free batter with veggies.', 'Cook covered on low heat until golden and tender; slice into strips.'],
     allergens: ['dairy'],
     chokingSafetyNote: 'Keep chilla moist (not crispy) so little molars chew smoothly.',
@@ -1712,7 +1712,7 @@ export const INDIAN_FOODS: FoodItem[] = [
     dietType: 'veg',
     mealSlots: ['morning', 'evening'],
     texture: 'mashed',
-    servingSize: '½ katori (~95 g)',
+    servingSize: '½ small bowl (~95 g)',
     nutrition: {
       caloriesKcal: 196,
       proteinG: 3.2,
@@ -1800,7 +1800,7 @@ export const INDIAN_FOODS: FoodItem[] = [
       folateMcg: 62,
       omega3Note: 'Extremely rich in B12 & Vitamin A — keep strictly to small weekly portion!',
     },
-    ingredients: ['20 g fresh cleaned mutton liver', '⅓ cup soft warm rice', 'Pinch turmeric, jeera & garlic', '½ tsp ghee'],
+    ingredients: ['20 g fresh cleaned mutton liver', '⅓ cup soft warm rice', 'Pinch turmeric, cumin & garlic', '½ tsp ghee'],
     prepSteps: ['Cook liver thoroughly with turmeric and garlic until completely done (no pink center).', 'Mash finely with soft warm rice and ghee. Serve at most once per week.'],
     allergens: ['dairy'],
     chokingSafetyNote: 'Limit to small once-weekly portion due to very high preformed Vitamin A.',
@@ -1905,7 +1905,7 @@ export const INDIAN_FOODS: FoodItem[] = [
       folateMcg: 34,
       omega3Note: 'Balanced one-pot protein, veg & carb meal with raita on the side',
     },
-    ingredients: ['50 g boneless diced chicken', '⅓ cup basmati rice', '3 tbsp carrot & smashed peas', '1 tsp ghee, jeera & mild bay leaf'],
+    ingredients: ['50 g boneless diced chicken', '⅓ cup basmati rice', '3 tbsp carrot & smashed peas', '1 tsp ghee, cumin & mild bay leaf'],
     prepSteps: ['Remove whole spices after tempering.', 'Pressure-cook soft rice, tender chicken, and veggies together; serve warm with curd.'],
     allergens: ['dairy'],
     chokingSafetyNote: 'Always pick out whole spices (elaichi/clove/bay leaf) before serving.',
@@ -1957,7 +1957,7 @@ export const INDIAN_FOODS: FoodItem[] = [
     dietType: 'non_veg',
     mealSlots: ['lunch', 'dinner'],
     texture: 'family_meal',
-    servingSize: '¾ katori rice + 50 g boneless fish',
+    servingSize: '¾ small bowl rice + 50 g boneless fish',
     nutrition: {
       caloriesKcal: 262,
       proteinG: 14.8,

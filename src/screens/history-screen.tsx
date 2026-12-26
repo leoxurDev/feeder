@@ -1,6 +1,8 @@
 import { Stack } from 'expo-router';
-import { useMemo, useRef, useState } from 'react';
+import { HeaderHeightContext } from 'expo-router/react-navigation';
+import { use, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppIcon } from '@/components/app-icon';
 import { ThemedText } from '@/components/themed-text';
@@ -29,10 +31,10 @@ import {
   formatDuration,
   formatTimeShort,
   formatVolume,
+  ML_PER_OZ,
+  parseStrictNumber,
   toLocalDateKey,
 } from '@/utils/baby-age';
-
-const ML_PER_OZ = 29.5735;
 
 type TimelineFilter = 'all' | 'breast' | 'formula' | 'expressed' | 'diaper';
 
@@ -42,6 +44,8 @@ type TimelineEntry =
 
 export function HistoryScreenBody() {
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
+  const headerHeight = use(HeaderHeightContext) ?? 80;
   const {
     feedLogs,
     diaperLogs,
@@ -58,6 +62,11 @@ export function HistoryScreenBody() {
   const [filter, setFilter] = useState<TimelineFilter>('all');
   const [toast, setToast] = useState<{ message: string; undo?: () => void } | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
   const flash = (message: string, undo?: () => void) => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     setToast({ message, undo });
@@ -140,11 +149,18 @@ export function HistoryScreenBody() {
 
   const saveEditFeed = (f: FeedLog) => {
     const startedMs = new Date(editStartedAt).getTime();
-    const nextStartedAt = Number.isFinite(startedMs) ? new Date(startedMs).toISOString() : f.startedAt;
+    const safeStartMs = Number.isFinite(startedMs) ? startedMs : new Date(f.startedAt).getTime();
+    const nextStartedAt = Number.isFinite(safeStartMs) ? new Date(safeStartMs).toISOString() : f.startedAt;
 
     if (editType === 'breast') {
-      const l = Math.max(0, Number.parseInt(editLeftMins, 10) || 0);
-      const r = Math.max(0, Number.parseInt(editRightMins, 10) || 0);
+      const parsedL = editLeftMins.trim() ? parseStrictNumber(editLeftMins) : 0;
+      const parsedR = editRightMins.trim() ? parseStrictNumber(editRightMins) : 0;
+      if (parsedL === null || parsedR === null || !Number.isInteger(parsedL) || !Number.isInteger(parsedR)) {
+        flash('Enter whole minutes (0–180) for left and right sides.');
+        return;
+      }
+      const l = Math.max(0, Math.min(180, parsedL));
+      const r = Math.max(0, Math.min(180, parsedR));
       updateFeedLog(f.id, {
         type: 'breast',
         startedAt: nextStartedAt,
@@ -160,14 +176,19 @@ export function HistoryScreenBody() {
         note: editNote.trim() || undefined,
       });
     } else {
-      const rawVal = Number.parseFloat(editVol);
-      const mlVal = Number.isFinite(rawVal)
-        ? Math.round(unit === 'oz' ? rawVal * ML_PER_OZ : rawVal)
-        : (f.volumeMl ?? 60);
+      const rawVal = parseStrictNumber(editVol);
+      if (rawVal === null) {
+        flash(`Enter a valid volume in ${unit}.`);
+        return;
+      }
+      const mlVal = Math.round(unit === 'oz' ? rawVal * ML_PER_OZ : rawVal);
       const safeMl = Math.max(5, Math.min(400, mlVal));
+      const prevDurationMs = Math.max(60_000, new Date(f.endedAt).getTime() - new Date(f.startedAt).getTime());
+      const durationMs = Number.isFinite(prevDurationMs) && prevDurationMs <= 3 * 3600_000 ? prevDurationMs : 12 * 60_000;
       updateFeedLog(f.id, {
         type: editType,
         startedAt: nextStartedAt,
+        endedAt: new Date(new Date(nextStartedAt).getTime() + durationMs).toISOString(),
         leftSeconds: 0,
         rightSeconds: 0,
         volumeMl: safeMl,
@@ -223,13 +244,13 @@ export function HistoryScreenBody() {
   };
 
   return (
-    <KeyboardScreen offset={80} style={{ backgroundColor: theme.background }}>
+    <KeyboardScreen offset={headerHeight} style={{ backgroundColor: theme.background }}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         style={{ backgroundColor: theme.background }}
-        contentContainerStyle={styles.scrollContent}>
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 36 }]}>
         <Stack.Screen options={{ title: 'Full History' }} />
         <View style={styles.inner}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hScroll}>
@@ -489,7 +510,13 @@ const styles = StyleSheet.create({
   badgeRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
   timeAdjustRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   actions: { flexDirection: 'row', alignItems: 'center' },
-  delBtn: { padding: Spacing.two },
+  delBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   editor: { borderTopWidth: 1, paddingTop: Spacing.three, gap: Spacing.two },
   twoCol: { flexDirection: 'row', gap: Spacing.two },
 });

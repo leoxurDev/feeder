@@ -5,8 +5,12 @@ import { useTheme } from '@/hooks/use-theme';
 
 export function CuteBabyAvatar({ size = 48 }: { size?: number }) {
   const theme = useTheme();
+  // Warm stylized portrait uses fixed illustration tones so skin/hair stay natural in light and dark modes.
   return (
-    <View style={{ width: size, height: size }}>
+    <View
+      accessibilityRole="image"
+      accessibilityLabel="Baby avatar illustration"
+      style={{ width: size, height: size }}>
       <Svg width={size} height={size} viewBox="0 0 64 64">
         <G>
           {/* Soft pastel halo */}

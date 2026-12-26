@@ -4,5 +4,6 @@ import { MealDetailScreenBody } from '@/screens/meal-detail-screen';
 
 export default function MealDetailRoute() {
   const { foodId } = useLocalSearchParams<{ foodId: string }>();
-  return <MealDetailScreenBody foodId={foodId ?? ''} />;
+  const key = Array.isArray(foodId) ? foodId[0] ?? '' : foodId ?? '';
+  return <MealDetailScreenBody key={key} foodId={key} />;
 }

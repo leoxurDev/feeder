@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Platform,
@@ -83,6 +83,12 @@ export function LogScreenBody() {
   const [showManualWhileTiming, setShowManualWhileTiming] = useState(false);
   const [toast, setToast] = useState<{ message: string; undo?: () => void } | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   const [guideFilter, setGuideFilter] = useState<'all' | 'pinned' | GuideCategory>('all');
   const [guideQuery, setGuideQuery] = useState('');
@@ -176,7 +182,7 @@ export function LogScreenBody() {
           contentInsetAdjustmentBehavior="automatic"
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
-          contentContainerStyle={[styles.scrollContent, { paddingBottom: BottomTabInset + 32 }]}>
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: BottomTabInset + 56 }]}>
           <View style={styles.inner}>
             <View style={styles.header}>
               <View style={{ flex: 1 }}>
@@ -222,6 +228,7 @@ export function LogScreenBody() {
                       </View>
                       <Pressable
                         accessibilityRole="button"
+                        accessibilityLabel="Open diaper changing guide"
                         hitSlop={8}
                         onPress={() => router.push('/guide/how-to-change-diaper')}>
                         <ThemedText type="caption" style={{ color: theme.infoText, fontWeight: '700' }}>
@@ -230,6 +237,7 @@ export function LogScreenBody() {
                       </Pressable>
                       <Pressable
                         accessibilityRole="button"
+                        accessibilityLabel="Hide diaper logs"
                         hitSlop={8}
                         onPress={confirmHideDiapers}>
                         <ThemedText type="caption" themeColor="textMuted" style={{ fontWeight: '600' }}>
@@ -315,7 +323,11 @@ export function LogScreenBody() {
                         Manual Feed
                       </ThemedText>
                       {activeTimer ? (
-                        <Pressable hitSlop={8} onPress={() => setShowManualWhileTiming(false)}>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel="Collapse manual feed form"
+                          hitSlop={8}
+                          onPress={() => setShowManualWhileTiming(false)}>
                           <ThemedText type="caption" style={{ color: theme.primaryText, fontWeight: '700' }}>
                             Collapse
                           </ThemedText>
@@ -357,8 +369,9 @@ export function LogScreenBody() {
                           ))}
                         </View>
                         <MiniStepper
-                          label="Fine-tune volume (ml)"
+                          label={`Fine-tune volume (${settings.volumeUnit})`}
                           value={volumeMl}
+                          displayValue={formatVolume(volumeMl, settings.volumeUnit)}
                           step={5}
                           onChange={(v) => setVolumeMl(Math.max(5, Math.min(350, v)))}
                         />
@@ -562,11 +575,13 @@ export function LogScreenBody() {
 function MiniStepper({
   label,
   value,
+  displayValue,
   step = 1,
   onChange,
 }: {
   label: string;
   value: number;
+  displayValue?: string;
   step?: number;
   onChange: (next: number) => void;
 }) {
@@ -585,8 +600,8 @@ function MiniStepper({
           style={[styles.stepBtn, { backgroundColor: theme.surface }]}>
           <ThemedText type="headline">−</ThemedText>
         </Pressable>
-        <ThemedText type="headline" style={{ minWidth: 38, textAlign: 'center', fontVariant: ['tabular-nums'] }}>
-          {value}
+        <ThemedText type="headline" style={{ minWidth: 52, textAlign: 'center', fontVariant: ['tabular-nums'] }}>
+          {displayValue ?? value}
         </ThemedText>
         <Pressable
           accessibilityRole="button"
@@ -615,8 +630,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.two + 2,
     borderRadius: Radius.md,
+    borderCurve: 'continuous',
     borderWidth: 1,
-    minHeight: 42,
+    minHeight: 44,
   },
   comfortBox: {
     borderRadius: Radius.md,
@@ -656,8 +672,8 @@ const styles = StyleSheet.create({
   },
   stepperBtns: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   stepBtn: {
-    width: 36,
-    height: 36,
+    width: 40,
+    height: 40,
     borderRadius: Radius.full,
     alignItems: 'center',
     justifyContent: 'center',

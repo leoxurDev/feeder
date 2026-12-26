@@ -1,9 +1,11 @@
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { Stack, useRouter } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { HeaderHeightContext } from 'expo-router/react-navigation';
+import { use, useEffect, useRef, useState } from 'react';
+import { AppState, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppIcon } from '@/components/app-icon';
 import { ThemedText } from '@/components/themed-text';
@@ -26,6 +28,8 @@ import type { FoodPreference, FoodReaction } from '@/types/models';
 export function MealDetailScreenBody({ foodId }: { foodId: string }) {
   const theme = useTheme();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const headerHeight = use(HeaderHeightContext) ?? 80;
   const { triedFoods, updateTriedFood, logMeal, removeMealLog, queueChatPrompt } = useApp();
   const food = getFoodById(foodId);
 
@@ -37,6 +41,7 @@ export function MealDetailScreenBody({ foodId }: { foodId: string }) {
   const [checkedSteps, setCheckedSteps] = useState<Record<number, boolean>>({});
   const [cookTimerSecs, setCookTimerSecs] = useState<number>(0);
   const [cookRunning, setCookRunning] = useState<boolean>(false);
+  const cookEndAtRef = useRef<number | null>(null);
   const [safetyExpanded, setSafetyExpanded] = useState<boolean>(!!food?.avoidUnder12m);
   const [nutritionExpanded, setNutritionExpanded] = useState<boolean>(false);
   const [toast, setToast] = useState<{ message: string; undo?: () => void } | null>(null);
@@ -55,18 +60,39 @@ export function MealDetailScreenBody({ foodId }: { foodId: string }) {
   };
 
   useEffect(() => {
-    if (!cookRunning) return;
-    if (cookTimerSecs <= 0) {
-      setCookRunning(false);
-      if (Platform.OS !== 'web') {
-        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
-      }
-      flash('Cooking timer finished! Check texture & cool slightly before serving.');
+    if (!cookRunning) {
+      cookEndAtRef.current = null;
       return;
     }
-    const id = setInterval(() => setCookTimerSecs((s) => Math.max(0, s - 1)), 1000);
-    return () => clearInterval(id);
-  }, [cookRunning, cookTimerSecs]);
+    if (cookEndAtRef.current === null) {
+      cookEndAtRef.current = Date.now() + cookTimerSecs * 1000;
+    }
+
+    const syncTimer = () => {
+      const endAt = cookEndAtRef.current;
+      if (endAt === null) return;
+      const remaining = Math.max(0, Math.ceil((endAt - Date.now()) / 1000));
+      setCookTimerSecs(remaining);
+      if (remaining <= 0) {
+        cookEndAtRef.current = null;
+        setCookRunning(false);
+        if (Platform.OS !== 'web') {
+          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+        }
+        flash('Cooking timer finished! Check texture & cool slightly before serving.');
+      }
+    };
+
+    const id = setInterval(syncTimer, 500);
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') syncTimer();
+    });
+    return () => {
+      clearInterval(id);
+      sub.remove();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cookRunning]);
 
   if (!food) {
     return (
@@ -127,13 +153,13 @@ export function MealDetailScreenBody({ foodId }: { foodId: string }) {
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.background }}>
-      <KeyboardScreen offset={80}>
+      <KeyboardScreen offset={headerHeight}>
         <ScrollView
           contentInsetAdjustmentBehavior="automatic"
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           style={{ backgroundColor: theme.background }}
-          contentContainerStyle={styles.scrollContent}>
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 36 }]}>
           <Stack.Screen options={{ title: food.isMomRecoveryFood ? 'Mom Diet' : 'Recipe & Nutrition' }} />
           <View style={styles.inner}>
             {/* Full-Bleed Rounded Hero Photo with Floating Diet & Age Pills */}
@@ -192,6 +218,7 @@ export function MealDetailScreenBody({ foodId }: { foodId: string }) {
             <Card tone={food.avoidUnder12m ? 'dangerSoft' : 'eggSoft'} style={styles.card}>
               <Pressable
                 accessibilityRole="button"
+                accessibilityState={{ expanded: safetyExpanded }}
                 onPress={() => setSafetyExpanded((v) => !v)}
                 style={styles.collapseHeader}>
                 <AppIcon
@@ -212,7 +239,7 @@ export function MealDetailScreenBody({ foodId }: { foodId: string }) {
                       : 'Safe texture & no top allergens'}
                 </ThemedText>
                 <AppIcon
-                  name={safetyExpanded ? 'close' : 'chevronRight'}
+                  name={safetyExpanded ? 'chevronUp' : 'chevronDown'}
                   size={16}
                   color={food.avoidUnder12m ? theme.dangerText : theme.eggText}
                 />
@@ -258,7 +285,11 @@ export function MealDetailScreenBody({ foodId }: { foodId: string }) {
                   </ThemedText>
                 </View>
                 {Object.values(checkedSteps).some(Boolean) ? (
-                  <Pressable hitSlop={8} onPress={() => setCheckedSteps({})}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Reset checked cooking steps"
+                    hitSlop={8}
+                    onPress={() => setCheckedSteps({})}>
                     <ThemedText type="caption" style={{ color: theme.primaryText, fontWeight: '700' }}>
                       Reset
                     </ThemedText>
@@ -366,6 +397,7 @@ export function MealDetailScreenBody({ foodId }: { foodId: string }) {
                       label={`${m} min`}
                       selected={false}
                       onPress={() => {
+                        cookEndAtRef.current = Date.now() + m * 60 * 1000;
                         setCookTimerSecs(m * 60);
                         setCookRunning(true);
                       }}
@@ -376,7 +408,15 @@ export function MealDetailScreenBody({ foodId }: { foodId: string }) {
                       label={cookRunning ? 'Pause' : 'Resume'}
                       selected={cookRunning}
                       tone="veg"
-                      onPress={() => setCookRunning((r) => !r)}
+                      onPress={() => {
+                        if (cookRunning) {
+                          cookEndAtRef.current = null;
+                          setCookRunning(false);
+                        } else {
+                          cookEndAtRef.current = Date.now() + cookTimerSecs * 1000;
+                          setCookRunning(true);
+                        }
+                      }}
                     />
                   ) : null}
                   {cookTimerSecs > 0 ? (
@@ -385,6 +425,7 @@ export function MealDetailScreenBody({ foodId }: { foodId: string }) {
                       selected={false}
                       tone="nonVeg"
                       onPress={() => {
+                        cookEndAtRef.current = null;
                         setCookRunning(false);
                         setCookTimerSecs(0);
                       }}
@@ -409,13 +450,14 @@ export function MealDetailScreenBody({ foodId }: { foodId: string }) {
 
               <Pressable
                 accessibilityRole="button"
+                accessibilityState={{ expanded: nutritionExpanded }}
                 onPress={() => setNutritionExpanded((v) => !v)}
                 style={[styles.expandRow, { backgroundColor: theme.backgroundElement }]}>
                 <ThemedText type="smallBold" style={{ color: theme.primaryText }}>
                   {nutritionExpanded ? 'Hide full 14-nutrient table' : 'View full 14-nutrient table'}
                 </ThemedText>
                 <AppIcon
-                  name={nutritionExpanded ? 'close' : 'chevronRight'}
+                  name={nutritionExpanded ? 'chevronUp' : 'chevronDown'}
                   size={15}
                   color={theme.primaryText}
                 />
@@ -570,7 +612,7 @@ const styles = StyleSheet.create({
   },
   heroCaption: { textAlign: 'center' },
   actionRow: { flexDirection: 'row', gap: Spacing.two },
-  collapseHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 30 },
+  collapseHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 42 },
   prepHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -627,6 +669,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.two + 2,
+    minHeight: 44,
     borderRadius: Radius.md,
   },
   nutRow: {

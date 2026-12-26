@@ -1,10 +1,16 @@
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 
-const FEED_REMINDER_ID_PREFIX = 'poshan-feed-reminder';
-const VIT_D3_REMINDER_ID = 'poshan-vit-d3-reminder';
-const ONGOING_NURSING_ID = 'poshan-ongoing-nursing';
+const FEED_REMINDER_ID_PREFIX = 'nourish-feed-reminder';
+const VIT_D3_REMINDER_ID = 'nourish-vit-d3-reminder';
+const ONGOING_NURSING_ID = 'nourish-ongoing-nursing';
 const NURSING_CHANNEL_ID = 'nursing-timer';
+const VACCINE_REMINDER_ID = 'nourish-vaccine-reminder';
+
+const LEGACY_FEED_REMINDER_ID = 'poshan-feed-reminder';
+const LEGACY_VIT_D3_REMINDER_ID = 'poshan-vit-d3-reminder';
+const LEGACY_ONGOING_NURSING_ID = 'poshan-ongoing-nursing';
+const LEGACY_VACCINE_REMINDER_ID = 'poshan-vaccine-reminder';
 
 if (Platform.OS !== 'web') {
   try {
@@ -69,15 +75,17 @@ export async function showOngoingNursingNotification(
 
 export async function dismissOngoingNursingNotification(): Promise<void> {
   if (Platform.OS === 'web') return;
-  try {
-    await Notifications.dismissNotificationAsync(ONGOING_NURSING_ID);
-  } catch {
-    // Ignore if already dismissed
-  }
-  try {
-    await Notifications.cancelScheduledNotificationAsync(ONGOING_NURSING_ID);
-  } catch {
-    // Ignore if not scheduled
+  for (const id of [ONGOING_NURSING_ID, LEGACY_ONGOING_NURSING_ID]) {
+    try {
+      await Notifications.dismissNotificationAsync(id);
+    } catch {
+      // Ignore if already dismissed
+    }
+    try {
+      await Notifications.cancelScheduledNotificationAsync(id);
+    } catch {
+      // Ignore if not scheduled
+    }
   }
 }
 
@@ -121,10 +129,12 @@ export async function scheduleNextFeedReminder(
 
 export async function cancelFeedReminders(): Promise<void> {
   if (Platform.OS === 'web') return;
-  try {
-    await Notifications.cancelScheduledNotificationAsync(FEED_REMINDER_ID_PREFIX);
-  } catch {
-    // Ignore if none existed
+  for (const id of [FEED_REMINDER_ID_PREFIX, LEGACY_FEED_REMINDER_ID]) {
+    try {
+      await Notifications.cancelScheduledNotificationAsync(id);
+    } catch {
+      // Ignore if none existed
+    }
   }
 }
 
@@ -134,6 +144,10 @@ export async function scheduleDailyVitD3Reminder(
   babyName: string
 ): Promise<boolean> {
   if (Platform.OS === 'web') return false;
+  const safeHour =
+    Number.isFinite(hour) ? Math.max(0, Math.min(23, Math.floor(hour))) : 9;
+  const safeMinute =
+    Number.isFinite(minute) ? Math.max(0, Math.min(59, Math.floor(minute))) : 0;
   try {
     await cancelVitD3Reminder();
     await Notifications.scheduleNotificationAsync({
@@ -144,8 +158,8 @@ export async function scheduleDailyVitD3Reminder(
       },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DAILY,
-        hour,
-        minute,
+        hour: safeHour,
+        minute: safeMinute,
       },
     });
     return true;
@@ -156,14 +170,14 @@ export async function scheduleDailyVitD3Reminder(
 
 export async function cancelVitD3Reminder(): Promise<void> {
   if (Platform.OS === 'web') return;
-  try {
-    await Notifications.cancelScheduledNotificationAsync(VIT_D3_REMINDER_ID);
-  } catch {
-    // Ignore if none existed
+  for (const id of [VIT_D3_REMINDER_ID, LEGACY_VIT_D3_REMINDER_ID]) {
+    try {
+      await Notifications.cancelScheduledNotificationAsync(id);
+    } catch {
+      // Ignore if none existed
+    }
   }
 }
-
-const VACCINE_REMINDER_ID = 'poshan-vaccine-reminder';
 
 export async function scheduleVaccineDueReminder(
   vaccineName: string,
@@ -174,10 +188,14 @@ export async function scheduleVaccineDueReminder(
   try {
     await cancelVaccineDueReminder();
     const dueMs = new Date(`${dueDateIso}T09:00:00`).getTime();
+    const nowMs = Date.now();
+    if (!Number.isFinite(dueMs) || dueMs <= nowMs + 60_000) {
+      return false;
+    }
     const remindMs = dueMs - 3 * 24 * 60 * 60 * 1000;
-    const targetMs = remindMs > Date.now() + 60_000 ? remindMs : dueMs;
-    const seconds = Math.max(60, Math.round((targetMs - Date.now()) / 1000));
-    if (!Number.isFinite(seconds) || seconds <= 0) return false;
+    const targetMs = remindMs > nowMs + 60_000 ? remindMs : dueMs;
+    const seconds = Math.round((targetMs - nowMs) / 1000);
+    if (!Number.isFinite(seconds) || seconds < 60) return false;
     await Notifications.scheduleNotificationAsync({
       identifier: VACCINE_REMINDER_ID,
       content: {
@@ -198,9 +216,11 @@ export async function scheduleVaccineDueReminder(
 
 export async function cancelVaccineDueReminder(): Promise<void> {
   if (Platform.OS === 'web') return;
-  try {
-    await Notifications.cancelScheduledNotificationAsync(VACCINE_REMINDER_ID);
-  } catch {
-    // Ignore if none existed
+  for (const id of [VACCINE_REMINDER_ID, LEGACY_VACCINE_REMINDER_ID]) {
+    try {
+      await Notifications.cancelScheduledNotificationAsync(id);
+    } catch {
+      // Ignore if none existed
+    }
   }
 }

@@ -73,7 +73,7 @@ export const INDIAN_FEEDING_GUIDES: FeedingGuideTopic[] = [
         heading: 'Formula / Expressed Milk on the Go',
         bullets: [
           'Carry boiled cooled water in a clean thermos flask and pre-measured formula powder in a dry compartment box — mix only right before feeding.',
-          'Carry a spare clean paladai/katori or sterilized bottle in a zipped cloth pouch.',
+          'Carry a spare clean spouted cup, small bowl & spoon, or sterilized bottle in a zipped cloth pouch.',
           'Discard any leftover mixed formula after 1 hour in warm Indian weather.',
         ],
       },
@@ -161,8 +161,8 @@ export const INDIAN_FEEDING_GUIDES: FeedingGuideTopic[] = [
   {
     id: 'paladai-katori-spoon',
     category: 'utensils_hygiene',
-    title: 'Paladai & Katori-Spoon Feeding Guide',
-    subtitle: 'Why Indian pediatricians love them for newborns',
+    title: 'Spouted Cup & Bowl-Spoon Feeding Guide',
+    subtitle: 'Why Indian pediatricians recommend them for newborns',
     icon: 'utensils',
     minAgeMonths: 0,
     maxAgeMonths: 12,
@@ -171,9 +171,9 @@ export const INDIAN_FEEDING_GUIDES: FeedingGuideTopic[] = [
       'Pour milk slowly toward the corner of baby’s lower lip and let baby sip/lap at their own pace — never tip straight down the throat.',
     sections: [
       {
-        heading: 'Why Paladai or Katori-Spoon?',
+        heading: 'Why a Spouted Cup or Bowl & Spoon?',
         bullets: [
-          'Unlike bottles, a steel/silver paladai (traditional small spouted cup) or smooth-edged katori-spoon avoids nipple confusion for breastfed newborns.',
+          'Unlike bottles, a steel or silver spouted cup or smooth-edged bowl and spoon avoids nipple confusion for breastfed newborns.',
           'Much easier to wash, boil, and keep spotless in Indian kitchens — zero hidden silicone crevices.',
         ],
       },
@@ -183,7 +183,7 @@ export const INDIAN_FEEDING_GUIDES: FeedingGuideTopic[] = [
           'Hold baby comfortably upright (45–60° angle), never flat on their back.',
           'Rest the smooth spout/spoon tip gently on baby’s lower lip and tilt just enough for a tiny sip to pool at the corner of the mouth.',
           'Wait until baby swallows and breathes before giving the next sip. Pause to burp every 20–30 ml.',
-          'Choose smooth, blunt-edged food-grade steel paladai with zero sharp rims.',
+          'Choose a smooth, blunt-edged food-grade steel spouted cup with zero sharp rims.',
         ],
       },
       {
@@ -209,7 +209,7 @@ export const INDIAN_FEEDING_GUIDES: FeedingGuideTopic[] = [
       'Hot Indian summers spoil milk much faster than Western room-temperature charts — always label containers with date & time.',
     sections: [
       {
-        heading: 'Sterilizing Bottles, Paladai & Pump Parts',
+        heading: 'Sterilizing Bottles, Spouted Cups & Pump Parts',
         bullets: [
           'Wash right after use with warm water, mild liquid cleanser, and a dedicated bottle brush (reach nipple grooves carefully).',
           'Traditional boiling method: fully submerge clean parts in a dedicated steel vessel of water and boil rapidly for 5–10 minutes (check silicone parts can handle boiling).',
@@ -302,7 +302,7 @@ export const INDIAN_FEEDING_GUIDES: FeedingGuideTopic[] = [
         fact: 'Breast milk is ~87% water and hydrates babies fully even in May heat. Extra water before 6 months risks infection and lowers dangerous sodium levels.',
       },
       {
-        myth: 'Janam ghutti, gripe water, or ajwain/jeera water helps digestion daily.',
+        myth: 'Herbal tonics, gripe water, or carom/cumin water helps digestion daily.',
         fact: 'Not recommended by IAP. Herbal drops/syrups are unregulated, may contain sugar or alcohol traces, and irritate delicate newborn guts. Frequent burping helps gas safely.',
       },
       {

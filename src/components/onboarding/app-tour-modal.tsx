@@ -8,7 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Radius, Shadows, Spacing } from '@/constants/theme';
 import { APP_TOUR_BY_LANG } from '@/data/app-tour';
-import { useTheme } from '@/hooks/use-theme';
+import { useIsDarkMode, useTheme } from '@/hooks/use-theme';
 import { useApp } from '@/store/app-context';
 
 export function AppTourModal({
@@ -19,6 +19,7 @@ export function AppTourModal({
   onClose: () => void;
 }) {
   const theme = useTheme();
+  const isDark = useIsDarkMode();
   const { settings } = useApp();
   const [stepIdx, setStepIdx] = useState(0);
 
@@ -36,12 +37,12 @@ export function AppTourModal({
 
   const toneColors =
     current.tone === 'veg'
-      ? { bg: theme.vegSoft, fg: theme.veg }
+      ? { bg: theme.vegSoft, fg: theme.vegText }
       : current.tone === 'info'
-        ? { bg: theme.infoSoft, fg: theme.info }
+        ? { bg: theme.infoSoft, fg: theme.infoText }
         : current.tone === 'egg'
-          ? { bg: theme.eggSoft, fg: theme.egg }
-          : { bg: theme.primarySoft, fg: theme.primary };
+          ? { bg: theme.eggSoft, fg: theme.eggText }
+          : { bg: theme.primarySoft, fg: theme.primaryText };
 
   return (
     <Modal
@@ -58,7 +59,7 @@ export function AppTourModal({
             {
               backgroundColor: theme.surface,
               borderColor: theme.border,
-              boxShadow: Shadows.raised,
+              boxShadow: isDark ? Shadows.none : Shadows.raised,
             },
           ]}>
           {/* Top Bar */}
@@ -113,8 +114,9 @@ export function AppTourModal({
                 <Pressable
                   key={s.id}
                   accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
                   accessibilityLabel={tour.stepOf(idx + 1, total)}
-                  hitSlop={6}
+                  hitSlop={10}
                   onPress={() => setStepIdx(idx)}
                   style={[
                     styles.dot,
@@ -180,8 +182,10 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   skipBtn: {
-    paddingHorizontal: Spacing.two,
-    paddingVertical: 4,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: 8,
+    minHeight: 40,
+    justifyContent: 'center',
   },
   content: {
     alignItems: 'center',

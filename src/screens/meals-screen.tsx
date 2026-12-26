@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -22,7 +22,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { KeyboardScreen } from '@/components/ui/keyboard-screen';
 import { SegmentedTabs } from '@/components/ui/segmented-tabs';
 import { ToastBanner } from '@/components/ui/toast-banner';
-import { BottomTabInset, MaxContentWidth, Radius, Spacing } from '@/constants/theme';
+import { BottomTabInset, MaxContentWidth, Radius, Spacing, type ThemePalette } from '@/constants/theme';
 import { INDIAN_FOODS, MEAL_SLOT_LABELS, TEXTURE_LABELS } from '@/data/foods';
 import { getMealImageSource } from '@/data/meal-images';
 import {
@@ -45,20 +45,23 @@ import {
 
 const DAY_INITIALS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
-function getCategoryVisual(food: FoodItem): { icon: AppIconName; bg: string; fg: string } {
+function getCategoryVisual(
+  food: FoodItem,
+  theme: ThemePalette
+): { icon: AppIconName; bg: string; fg: string } {
   if (food.dietType === 'non_veg') {
-    return { icon: 'heart', bg: '#FDEBF0', fg: '#9C2D4D' };
+    return { icon: 'heart', bg: theme.nonVegSoft, fg: theme.nonVegText };
   }
   if (food.dietType === 'eggetarian') {
-    return { icon: 'sun', bg: '#FFF4D6', fg: '#8A5600' };
+    return { icon: 'sun', bg: theme.eggSoft, fg: theme.eggText };
   }
   if (food.texture === 'puree' || food.texture === 'liquid') {
-    return { icon: 'drop', bg: '#E6F3FC', fg: '#235F92' };
+    return { icon: 'drop', bg: theme.infoSoft, fg: theme.infoText };
   }
   if (food.texture === 'finger_food') {
-    return { icon: 'sparkles', bg: '#F0ECFB', fg: '#58419B' };
+    return { icon: 'sparkles', bg: theme.lavenderSoft, fg: theme.lavenderText };
   }
-  return { icon: 'meals', bg: '#E5F7EE', fg: '#1D6E4D' };
+  return { icon: 'meals', bg: theme.vegSoft, fg: theme.vegText };
 }
 
 function getDietShortLabel(diet: FoodItem['dietType']): string {
@@ -107,6 +110,12 @@ export function MealsScreenBody() {
     tone?: 'success' | 'info' | 'warning';
   } | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   const stage = getStageById(selectedStageId);
   const effectiveDiet: DietPreference =
@@ -187,6 +196,9 @@ export function MealsScreenBody() {
   const lovedCount = triedList.filter((x) => x.rec.preference === 'loved').length;
   const watchCount = triedList.filter((x) => x.rec.reaction !== 'none').length;
 
+  const todayWeekdayIdx = (new Date().getDay() + 6) % 7;
+  const isTodayPlan = dayIdx === todayWeekdayIdx;
+
   const activeDay = weeklyPlan[dayIdx] ?? weeklyPlan[0];
   const getFoodForSlot = (slot: MealSlot) => {
     const baseId = activeDay?.slots[slot];
@@ -253,7 +265,7 @@ export function MealsScreenBody() {
           contentInsetAdjustmentBehavior="automatic"
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
-          contentContainerStyle={[styles.scrollContent, { paddingBottom: BottomTabInset + 32 }]}>
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: BottomTabInset + 56 }]}>
           <View style={styles.inner}>
             {/* Compact 1-Line Header + Pantry Pill */}
             <View style={styles.headerRow}>
@@ -449,99 +461,99 @@ export function MealsScreenBody() {
                     {filteredFoods.map((food) => {
                       const tried = triedFoods[food.id];
                       const dotColor = getDietDotColor(food.dietType);
-                      const catVisual = getCategoryVisual(food);
+                      const catVisual = getCategoryVisual(food, theme);
                       return (
-                        <Pressable
+                        <View
                           key={food.id}
-                          accessibilityRole="button"
-                          onPress={() => router.push(`/meal/${food.id}`)}
-                          style={({ pressed }) => [
+                          style={[
                             styles.dishTile,
                             {
                               backgroundColor: theme.surface,
                               borderColor: theme.border,
-                              opacity: pressed ? 0.92 : 1,
                             },
                           ]}>
-                          <View style={styles.dishImageWrap}>
-                            <Image
-                              source={getMealImageSource(food)}
-                              contentFit="cover"
-                              transition={200}
-                              style={[styles.dishImage, { backgroundColor: theme.backgroundElement }]}
-                            />
-                            {/* Diet dot + category marker */}
-                            <View style={styles.cornerTopLeft}>
-                              <View
-                                style={[
-                                  styles.dietDotWrap,
-                                  { backgroundColor: 'rgba(255,255,255,0.92)' },
-                                ]}>
-                                <View style={[styles.dietDot, { backgroundColor: dotColor }]} />
-                              </View>
-                              <View style={[styles.catBadge, { backgroundColor: catVisual.bg }]}>
-                                <AppIcon name={catVisual.icon} size={11} color={catVisual.fg} />
-                              </View>
-                            </View>
-
-                            {/* Quick + log button */}
-                            {!food.isMomRecoveryFood ? (
-                              <Pressable
-                                accessibilityRole="button"
-                                accessibilityLabel={`Quick log ${food.name}`}
-                                hitSlop={6}
-                                onPress={(e) => {
-                                  e.stopPropagation();
-                                  handleQuickLog(food);
-                                }}
-                                style={[styles.quickPlusBtn, { backgroundColor: theme.surface }]}>
-                                <AppIcon name="plus" size={16} color={theme.primaryText} />
-                              </Pressable>
-                            ) : null}
-
-                            {/* Texture Pill */}
-                            <View style={styles.texturePillWrap}>
-                              <View
-                                style={[
-                                  styles.texturePill,
-                                  { backgroundColor: 'rgba(26, 20, 16, 0.68)' },
-                                ]}>
-                                <ThemedText type="caption" style={styles.texturePillText} numberOfLines={1}>
-                                  {TEXTURE_LABELS[food.texture]}
-                                </ThemedText>
-                              </View>
-                              {tried ? (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`View recipe for ${food.name}`}
+                            onPress={() => router.push(`/meal/${food.id}`)}
+                            style={({ pressed }) => ({ opacity: pressed ? 0.9 : 1 })}>
+                            <View style={styles.dishImageWrap}>
+                              <Image
+                                source={getMealImageSource(food)}
+                                contentFit="cover"
+                                transition={200}
+                                style={[styles.dishImage, { backgroundColor: theme.backgroundElement }]}
+                              />
+                              {/* Diet dot + category marker */}
+                              <View style={styles.cornerTopLeft}>
                                 <View
                                   style={[
-                                    styles.triedDot,
-                                    {
-                                      backgroundColor:
-                                        tried.reaction === 'none' ? theme.veg : theme.danger,
-                                    },
+                                    styles.dietDotWrap,
+                                    { backgroundColor: theme.surface },
                                   ]}>
-                                  <AppIcon
-                                    name={tried.reaction === 'none' ? 'check' : 'warning'}
-                                    size={10}
-                                    color="#FFFFFF"
-                                  />
+                                  <View style={[styles.dietDot, { backgroundColor: dotColor }]} />
                                 </View>
-                              ) : null}
-                            </View>
-                          </View>
+                                <View style={[styles.catBadge, { backgroundColor: catVisual.bg }]}>
+                                  <AppIcon name={catVisual.icon} size={11} color={catVisual.fg} />
+                                </View>
+                              </View>
 
-                          <View style={styles.dishMeta}>
-                            <ThemedText type="smallBold" numberOfLines={2} style={{ minHeight: 38 }}>
-                              {food.name}
-                            </ThemedText>
-                            <ThemedText
-                              type="caption"
-                              themeColor="textSecondary"
-                              numberOfLines={1}
-                              style={{ fontVariant: ['tabular-nums'] }}>
-                              {food.nutrition.caloriesKcal} kcal · {food.nutrition.ironMg}mg Fe
-                            </ThemedText>
-                          </View>
-                        </Pressable>
+                              {/* Texture Pill */}
+                              <View style={styles.texturePillWrap}>
+                                <View
+                                  style={[
+                                    styles.texturePill,
+                                    { backgroundColor: 'rgba(26, 20, 16, 0.72)' },
+                                  ]}>
+                                  <ThemedText type="caption" style={styles.texturePillText} numberOfLines={1}>
+                                    {TEXTURE_LABELS[food.texture]}
+                                  </ThemedText>
+                                </View>
+                                {tried ? (
+                                  <View
+                                    style={[
+                                      styles.triedDot,
+                                      {
+                                        backgroundColor:
+                                          tried.reaction === 'none' ? theme.veg : theme.danger,
+                                      },
+                                    ]}>
+                                    <AppIcon
+                                      name={tried.reaction === 'none' ? 'check' : 'warning'}
+                                      size={10}
+                                      color={theme.onTint}
+                                    />
+                                  </View>
+                                ) : null}
+                              </View>
+                            </View>
+
+                            <View style={styles.dishMeta}>
+                              <ThemedText type="smallBold" numberOfLines={2} style={{ minHeight: 38 }}>
+                                {food.name}
+                              </ThemedText>
+                              <ThemedText
+                                type="caption"
+                                themeColor="textSecondary"
+                                numberOfLines={1}
+                                style={{ fontVariant: ['tabular-nums'] }}>
+                                {food.nutrition.caloriesKcal} kcal · {food.nutrition.ironMg}mg Fe
+                              </ThemedText>
+                            </View>
+                          </Pressable>
+
+                          {/* Quick + log button as sibling Pressable (no nested stopPropagation) */}
+                          {!food.isMomRecoveryFood ? (
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel={`Quick log ${food.name}`}
+                              hitSlop={6}
+                              onPress={() => handleQuickLog(food)}
+                              style={[styles.quickPlusBtn, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+                              <AppIcon name="plus" size={17} color={theme.primaryText} />
+                            </Pressable>
+                          ) : null}
+                        </View>
                       );
                     })}
                   </View>
@@ -595,7 +607,7 @@ export function MealsScreenBody() {
                 <Card style={{ gap: Spacing.two }}>
                   <View style={styles.headerRow}>
                     <ThemedText type="smallBold" style={{ flex: 1 }}>
-                      {activeDay?.dayLabel ?? 'Today'} · {getDietShortLabel(effectiveDiet)} Plan
+                      {isTodayPlan ? 'Today · Logged vs Planned' : `${activeDay?.dayLabel ?? 'Day'} · Planned (${getDietShortLabel(effectiveDiet)})`}
                     </ThemedText>
                     <ThemedText type="caption" themeColor="textMuted">
                       B12 {dayTotals.b12.toFixed(1)} mcg
@@ -604,34 +616,38 @@ export function MealsScreenBody() {
                   <View style={styles.miniBarsGrid}>
                     <MiniTargetBar
                       label="Energy"
-                      logged={todayLoggedNutrients.kcal}
+                      logged={isTodayPlan ? todayLoggedNutrients.kcal : 0}
                       planned={dayTotals.calories}
                       target={stage.dailyTarget.caloriesKcal}
                       unit="kcal"
+                      showLogged={isTodayPlan}
                       color={theme.primary}
                     />
                     <MiniTargetBar
                       label="Protein"
-                      logged={todayLoggedNutrients.protein}
+                      logged={isTodayPlan ? todayLoggedNutrients.protein : 0}
                       planned={dayTotals.protein}
                       target={stage.dailyTarget.proteinG}
                       unit="g"
+                      showLogged={isTodayPlan}
                       color={theme.veg}
                     />
                     <MiniTargetBar
                       label="Iron"
-                      logged={todayLoggedNutrients.iron}
+                      logged={isTodayPlan ? todayLoggedNutrients.iron : 0}
                       planned={dayTotals.iron}
                       target={stage.dailyTarget.ironMg}
                       unit="mg"
+                      showLogged={isTodayPlan}
                       color={theme.nonVeg}
                     />
                     <MiniTargetBar
                       label="Calcium"
-                      logged={todayLoggedNutrients.calcium}
+                      logged={isTodayPlan ? todayLoggedNutrients.calcium : 0}
                       planned={dayTotals.calcium}
                       target={stage.dailyTarget.calciumMg}
                       unit="mg"
+                      showLogged={isTodayPlan}
                       color={theme.info}
                     />
                   </View>
@@ -752,6 +768,8 @@ export function MealsScreenBody() {
                       return (
                         <View key={m.id} style={styles.savedRow}>
                           <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`Open recipe for ${f?.name ?? m.foodId}`}
                             style={{ flex: 1 }}
                             onPress={() => f && router.push(`/meal/${f.id}`)}>
                             <ThemedText type="smallBold">{f?.name ?? m.foodId}</ThemedText>
@@ -761,6 +779,7 @@ export function MealsScreenBody() {
                           </Pressable>
                           <Pressable
                             accessibilityRole="button"
+                            accessibilityLabel={`Remove ${f?.name ?? 'meal'} from today`}
                             hitSlop={8}
                             onPress={() => {
                               removeMealLog(m.id);
@@ -771,7 +790,7 @@ export function MealsScreenBody() {
                               );
                             }}>
                             <ThemedText type="caption" style={{ color: theme.dangerText, fontWeight: '700' }}>
-                              Undo
+                              Remove
                             </ThemedText>
                           </Pressable>
                         </View>
@@ -850,6 +869,7 @@ export function MealsScreenBody() {
             </View>
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel="Close stage guide"
               hitSlop={8}
               onPress={() => setShowStageSheet(false)}
               style={[styles.closeBtn, { backgroundColor: theme.backgroundElement }]}>
@@ -899,6 +919,7 @@ export function MealsScreenBody() {
             </ThemedText>
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel="Close dish filters"
               hitSlop={8}
               onPress={() => setShowFilterSheet(false)}
               style={[styles.closeBtn, { backgroundColor: theme.backgroundElement }]}>
@@ -981,6 +1002,7 @@ function MiniTargetBar({
   planned,
   target,
   unit,
+  showLogged = true,
   color,
 }: {
   label: string;
@@ -988,12 +1010,15 @@ function MiniTargetBar({
   planned: number;
   target: number;
   unit: string;
+  showLogged?: boolean;
   color: string;
 }) {
   const theme = useTheme();
   const safeTarget = Math.max(0.1, target);
   const plannedPct = Math.min(100, Math.round((planned / safeTarget) * 100));
-  const loggedPct = Math.min(100, Math.round((logged / safeTarget) * 100));
+  const loggedPct = showLogged ? Math.min(100, Math.round((logged / safeTarget) * 100)) : 0;
+  const formattedPlanned = planned.toFixed(unit === 'kcal' ? 0 : 1);
+  const formattedLogged = logged.toFixed(unit === 'kcal' ? 0 : 1);
   return (
     <View style={styles.miniBarBox}>
       <View style={styles.rowBetween}>
@@ -1001,7 +1026,7 @@ function MiniTargetBar({
           {label}
         </ThemedText>
         <ThemedText type="caption" style={{ fontVariant: ['tabular-nums'], fontSize: 11 }}>
-          {logged.toFixed(unit === 'kcal' ? 0 : 1)}/{planned.toFixed(unit === 'kcal' ? 0 : 1)} {unit}
+          {showLogged ? `${formattedLogged}/${formattedPlanned} ${unit}` : `${formattedPlanned} ${unit}`}
         </ThemedText>
       </View>
       <View style={[styles.track, { backgroundColor: theme.backgroundElement }]}>
@@ -1011,12 +1036,14 @@ function MiniTargetBar({
             { width: `${plannedPct}%`, backgroundColor: `${color}38` },
           ]}
         />
-        <View
-          style={[
-            styles.trackFillAbs,
-            { width: `${loggedPct}%`, backgroundColor: color },
-          ]}
-        />
+        {showLogged ? (
+          <View
+            style={[
+              styles.trackFillAbs,
+              { width: `${loggedPct}%`, backgroundColor: color },
+            ]}
+          />
+        ) : null}
       </View>
     </View>
   );
@@ -1032,12 +1059,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 5,
     paddingHorizontal: Spacing.three,
-    height: 36,
+    minHeight: 40,
     borderRadius: Radius.full,
   },
   headerInfoBtn: {
-    width: 36,
-    height: 36,
+    width: 40,
+    height: 40,
     borderRadius: Radius.full,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1077,8 +1104,10 @@ const styles = StyleSheet.create({
     gap: Spacing.three,
   },
   dishTile: {
-    width: '48%',
+    position: 'relative',
+    flexBasis: '47%',
     flexGrow: 1,
+    maxWidth: '49%',
     borderRadius: Radius.tile,
     borderCurve: 'continuous',
     borderWidth: 1,
@@ -1121,9 +1150,10 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 8,
     right: 8,
-    width: 32,
-    height: 32,
+    width: 38,
+    height: 38,
     borderRadius: Radius.full,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1145,8 +1175,8 @@ const styles = StyleSheet.create({
   },
   texturePillText: {
     color: '#FFFFFF',
-    fontSize: 10.5,
-    lineHeight: 13,
+    fontSize: 11,
+    lineHeight: 14,
     fontWeight: '600',
   },
   triedDot: {
@@ -1173,15 +1203,15 @@ const styles = StyleSheet.create({
   },
   dayBubble: {
     flex: 1,
-    height: 38,
+    height: 40,
     borderRadius: Radius.full,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   shuffleBtn: {
-    width: 38,
-    height: 38,
+    width: 40,
+    height: 40,
     borderRadius: Radius.full,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1192,8 +1222,9 @@ const styles = StyleSheet.create({
     gap: Spacing.two + 2,
   },
   miniBarBox: {
-    width: '47%',
+    flexBasis: '47%',
     flexGrow: 1,
+    minWidth: 120,
     gap: 4,
   },
   track: {
@@ -1228,18 +1259,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
     paddingHorizontal: Spacing.two + 2,
-    paddingVertical: 6,
+    paddingVertical: 8,
     borderRadius: Radius.full,
-    minHeight: 32,
+    minHeight: 38,
   },
   markBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
     paddingHorizontal: Spacing.three,
-    paddingVertical: 6,
+    paddingVertical: 8,
     borderRadius: Radius.full,
-    minHeight: 32,
+    minHeight: 38,
   },
   savedRow: {
     flexDirection: 'row',
@@ -1262,8 +1293,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
   },
   closeBtn: {
-    width: 38,
-    height: 38,
+    width: 40,
+    height: 40,
     borderRadius: Radius.full,
     alignItems: 'center',
     justifyContent: 'center',

@@ -1,6 +1,8 @@
 import { Stack } from 'expo-router';
-import { useRef, useState } from 'react';
+import { HeaderHeightContext } from 'expo-router/react-navigation';
+import { use, useEffect, useRef, useState } from 'react';
 import { Alert, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppIcon } from '@/components/app-icon';
 import { GrowthSparkline } from '@/components/dashboard/growth-sparkline';
@@ -16,7 +18,13 @@ import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useApp } from '@/store/app-context';
 import type { GrowthEntry } from '@/types/models';
-import { parseLocalDate, toLocalDateKey } from '@/utils/baby-age';
+import {
+  isFutureYmd,
+  isValidYmd,
+  parseLocalDate,
+  parseStrictNumber,
+  toLocalDateKey,
+} from '@/utils/baby-age';
 
 function yesterdayKey(): string {
   const d = new Date();
@@ -26,6 +34,8 @@ function yesterdayKey(): string {
 
 export function GrowthScreenBody() {
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
+  const headerHeight = use(HeaderHeightContext) ?? 80;
   const { profile, growthLogs, addGrowthEntry, updateGrowthEntry, deleteGrowthEntry } = useApp();
 
   const sorted = [...growthLogs].sort((a, b) => a.date.localeCompare(b.date));
@@ -57,6 +67,12 @@ export function GrowthScreenBody() {
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
   const flash = (msg: string) => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     setToast(msg);
@@ -84,20 +100,21 @@ export function GrowthScreenBody() {
   };
 
   const handleSave = () => {
-    const w = Number.parseFloat(weightKg);
-    if (!Number.isFinite(w) || w < 0.5 || w > 30) {
+    const w = parseStrictNumber(weightKg);
+    if (w === null || w < 0.5 || w > 30) {
       setError('Enter a valid weight between 0.5 kg and 30 kg.');
       return;
     }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date.trim())) {
-      setError('Use YYYY-MM-DD date format (or tap Today / Yesterday).');
+    const cleanDate = date.trim();
+    if (!isValidYmd(cleanDate) || isFutureYmd(cleanDate)) {
+      setError('Use a non-future valid date in YYYY-MM-DD format (or tap Today / Yesterday).');
       return;
     }
 
     let validLen: number | undefined;
     if (lengthCm.trim()) {
-      const len = Number.parseFloat(lengthCm);
-      if (!Number.isFinite(len) || len < 25 || len > 130) {
+      const len = parseStrictNumber(lengthCm);
+      if (len === null || len < 25 || len > 130) {
         setError('Length must be between 25 cm and 130 cm (or leave blank).');
         return;
       }
@@ -106,8 +123,8 @@ export function GrowthScreenBody() {
 
     let validHd: number | undefined;
     if (headCm.trim()) {
-      const hd = Number.parseFloat(headCm);
-      if (!Number.isFinite(hd) || hd < 20 || hd > 65) {
+      const hd = parseStrictNumber(headCm);
+      if (hd === null || hd < 20 || hd > 65) {
         setError('Head circumference must be between 20 cm and 65 cm (or leave blank).');
         return;
       }
@@ -115,7 +132,7 @@ export function GrowthScreenBody() {
     }
 
     const payload = {
-      date: date.trim(),
+      date: cleanDate,
       weightKg: w,
       lengthCm: validLen,
       headCm: validHd,
@@ -151,13 +168,13 @@ export function GrowthScreenBody() {
   };
 
   return (
-    <KeyboardScreen offset={80} style={{ backgroundColor: theme.background }}>
+    <KeyboardScreen offset={headerHeight} style={{ backgroundColor: theme.background }}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         style={{ backgroundColor: theme.background }}
-        contentContainerStyle={styles.scrollContent}>
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 36 }]}>
         <Stack.Screen options={{ title: 'Growth Tracker' }} />
         <View style={styles.inner}>
           <View style={styles.kpiRow}>
@@ -199,7 +216,7 @@ export function GrowthScreenBody() {
                 {editingId ? 'Edit Measurement' : 'Add Measurement'}
               </ThemedText>
               {editingId ? (
-                <Pressable hitSlop={8} onPress={resetForm}>
+                <Pressable accessibilityRole="button" hitSlop={8} onPress={resetForm}>
                   <ThemedText type="caption" style={{ color: theme.primaryText, fontWeight: '700' }}>
                     Cancel Edit
                   </ThemedText>
@@ -300,7 +317,7 @@ export function GrowthScreenBody() {
                   accessibilityLabel="Edit measurement"
                   hitSlop={6}
                   onPress={() => startEdit(entry)}
-                  style={{ padding: Spacing.two }}>
+                  style={styles.iconActionBtn}>
                   <AppIcon name="edit" size={18} color={theme.primaryText} />
                 </Pressable>
                 <Pressable
@@ -308,7 +325,7 @@ export function GrowthScreenBody() {
                   accessibilityLabel="Delete measurement"
                   hitSlop={6}
                   onPress={() => confirmDelete(entry.id)}
-                  style={{ padding: Spacing.two }}>
+                  style={styles.iconActionBtn}>
                   <AppIcon name="trash" size={18} color={theme.dangerText} />
                 </Pressable>
               </Card>
@@ -332,4 +349,11 @@ const styles = StyleSheet.create({
   twoCol: { flexDirection: 'row', gap: Spacing.two },
   list: { gap: Spacing.two },
   entryRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one },
+  iconActionBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

@@ -1,6 +1,8 @@
-import { createContext, use, useCallback, useEffect, useMemo, useState, type PropsWithChildren } from 'react';
+import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type PropsWithChildren } from 'react';
 import { AppState, useColorScheme as useSystemColorScheme } from 'react-native';
 
+import { getNextPriorityVaccines } from '@/data/indian-vaccines';
+import { TRANSLATIONS, type TranslationStrings } from '@/i18n/translations';
 import {
   cancelFeedReminders,
   cancelVaccineDueReminder,
@@ -34,8 +36,6 @@ import type {
   TriedFoodRecord,
   VaccineRecord,
 } from '@/types/models';
-import { getNextPriorityVaccines } from '@/data/indian-vaccines';
-import { TRANSLATIONS, type TranslationStrings } from '@/i18n/translations';
 import { getBabyAgeBreakdown, getDefaultFeedIntervalMins, toLocalDateKey } from '@/utils/baby-age';
 import { buildDemoData } from '@/utils/demo-data';
 import { buildAllWidgetSnapshots } from '@/widgets/build-snapshots';
@@ -58,7 +58,7 @@ interface AppContextValue {
   vaccineRecords: Record<string, VaccineRecord>;
   queuedChatPrompt: string | null;
   queueChatPrompt: (prompt: string) => void;
-  consumeQueuedChatPrompt: () => string | null;
+  clearQueuedChatPrompt: () => void;
   saveProfile: (input: Omit<BabyProfile, 'id' | 'createdAt' | 'updatedAt'>) => BabyProfile;
   addFeedLog: (input: Omit<FeedLog, 'id'>) => FeedLog;
   restoreFeedLog: (entry: FeedLog) => void;
@@ -100,6 +100,12 @@ interface AppContextValue {
 
 const AppContext = createContext<AppContextValue | null>(null);
 
+function compareIsoDesc(a: string, b: string): number {
+  const tA = Date.parse(a);
+  const tB = Date.parse(b);
+  return (Number.isFinite(tB) ? tB : 0) - (Number.isFinite(tA) ? tA : 0);
+}
+
 export function AppProvider({ children }: PropsWithChildren) {
   const systemScheme = useSystemColorScheme();
   const [hydrated, setHydrated] = useState(false);
@@ -118,21 +124,58 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [vaccineRecords, setVaccineRecords] = useState<Record<string, VaccineRecord>>({});
   const [queuedChatPrompt, setQueuedChatPrompt] = useState<string | null>(null);
 
+  // Refs mirror latest state so mutations keep React state updaters 100% pure
+  // and back-to-back calls (e.g. onboarding saveProfile + logVaccinesBatch) never collide.
+  const profileRef = useRef<BabyProfile | null>(profile);
+  const feedLogsRef = useRef<FeedLog[]>(feedLogs);
+  const diaperLogsRef = useRef<DiaperLog[]>(diaperLogs);
+  const growthLogsRef = useRef<GrowthEntry[]>(growthLogs);
+  const mealLogsRef = useRef<MealLog[]>(mealLogs);
+  const triedFoodsRef = useRef<Record<string, TriedFoodRecord>>(triedFoods);
+  const checklistsRef = useRef<Record<string, DailyChecklist>>(checklists);
+  const chatMessagesRef = useRef<ChatMessage[]>(chatMessages);
+  const settingsRef = useRef<AppSettings>(settings);
+  const activeTimerRef = useRef<ActiveBreastTimer | null>(activeTimer);
+  const bookmarkedGuideIdsRef = useRef<string[]>(bookmarkedGuideIds);
+  const vaccineRecordsRef = useRef<Record<string, VaccineRecord>>(vaccineRecords);
+  const finishingTimerRef = useRef(false);
+
+  profileRef.current = profile;
+  feedLogsRef.current = feedLogs;
+  diaperLogsRef.current = diaperLogs;
+  growthLogsRef.current = growthLogs;
+  mealLogsRef.current = mealLogs;
+  triedFoodsRef.current = triedFoods;
+  checklistsRef.current = checklists;
+  chatMessagesRef.current = chatMessages;
+  settingsRef.current = settings;
+  activeTimerRef.current = activeTimer;
+  bookmarkedGuideIdsRef.current = bookmarkedGuideIds;
+  vaccineRecordsRef.current = vaccineRecords;
+
   const queueChatPrompt = useCallback((prompt: string) => {
     setQueuedChatPrompt(prompt);
   }, []);
 
-  const consumeQueuedChatPrompt = useCallback((): string | null => {
-    let value: string | null = null;
-    setQueuedChatPrompt((prev) => {
-      value = prev;
-      return null;
-    });
-    return value;
+  const clearQueuedChatPrompt = useCallback(() => {
+    setQueuedChatPrompt(null);
   }, []);
 
   useEffect(() => {
     const snap = loadPersistedState();
+    profileRef.current = snap.profile;
+    feedLogsRef.current = snap.feedLogs;
+    diaperLogsRef.current = snap.diaperLogs;
+    growthLogsRef.current = snap.growthLogs;
+    mealLogsRef.current = snap.mealLogs;
+    triedFoodsRef.current = snap.triedFoods;
+    checklistsRef.current = snap.checklists;
+    chatMessagesRef.current = snap.chatMessages;
+    settingsRef.current = snap.settings;
+    activeTimerRef.current = snap.activeTimer;
+    bookmarkedGuideIdsRef.current = snap.bookmarkedGuideIds;
+    vaccineRecordsRef.current = snap.vaccineRecords;
+
     setProfile(snap.profile);
     setFeedLogs(snap.feedLogs);
     setDiaperLogs(snap.diaperLogs);
@@ -148,6 +191,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     setHydrated(true);
   }, []);
 
+  // Sync native widgets and pause polling when app is backgrounded (QA-26).
   useEffect(() => {
     if (!hydrated || !profile) return;
     const push = () => {
@@ -163,19 +207,65 @@ export function AppProvider({ children }: PropsWithChildren) {
         })
       );
     };
+    let intervalId: ReturnType<typeof setInterval> | null = null;
+    const startPolling = () => {
+      if (intervalId) return;
+      intervalId = setInterval(push, 60_000);
+    };
+    const stopPolling = () => {
+      if (!intervalId) return;
+      clearInterval(intervalId);
+      intervalId = null;
+    };
+
     push();
-    const id = setInterval(push, 60_000);
+    if (AppState.currentState === 'active') {
+      startPolling();
+    }
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         push();
         reloadNativeWidgets();
+        startPolling();
+      } else {
+        stopPolling();
       }
     });
     return () => {
-      clearInterval(id);
+      stopPolling();
       sub.remove();
     };
   }, [hydrated, profile, feedLogs, diaperLogs, checklists, activeTimer, vaccineRecords, settings]);
+
+  // Keep vaccine due-date notification synced cleanly after profile or vaccine state commits (QA-7).
+  useEffect(() => {
+    if (!hydrated) return;
+    if (
+      !profile ||
+      !settings.vaccineRemindersEnabled ||
+      settings.vaccineTrackingEnabled === false
+    ) {
+      void cancelVaccineDueReminder();
+      return;
+    }
+    const next = getNextPriorityVaccines(profile.dob, vaccineRecords);
+    const first = next.nextMilestoneItems[0];
+    if (first && next.nextMilestoneDateKey) {
+      void scheduleVaccineDueReminder(
+        `${first.item.stageLabel}: ${first.item.shortName}`,
+        next.nextMilestoneDateKey,
+        profile.name || 'baby'
+      );
+    } else {
+      void cancelVaccineDueReminder();
+    }
+  }, [
+    hydrated,
+    profile,
+    vaccineRecords,
+    settings.vaccineRemindersEnabled,
+    settings.vaccineTrackingEnabled,
+  ]);
 
   const effectiveScheme: 'light' | 'dark' = !hydrated
     ? 'light'
@@ -190,17 +280,19 @@ export function AppProvider({ children }: PropsWithChildren) {
   const saveProfile = useCallback(
     (input: Omit<BabyProfile, 'id' | 'createdAt' | 'updatedAt'>): BabyProfile => {
       const nowIso = new Date().toISOString();
+      const current = profileRef.current;
       const next: BabyProfile = {
         ...input,
-        id: profile?.id ?? generateId('baby'),
-        createdAt: profile?.createdAt ?? nowIso,
+        id: current?.id ?? generateId('baby'),
+        createdAt: current?.createdAt ?? nowIso,
         updatedAt: nowIso,
       };
+      profileRef.current = next;
       setProfile(next);
       writeJson(STORAGE_KEYS.profile, next);
       return next;
     },
-    [profile]
+    []
   );
 
   const scheduleReminderIfEnabled = useCallback(
@@ -219,40 +311,37 @@ export function AppProvider({ children }: PropsWithChildren) {
   const addFeedLog = useCallback(
     (input: Omit<FeedLog, 'id'>): FeedLog => {
       const entry: FeedLog = { ...input, id: generateId('feed') };
-      setFeedLogs((prev) => {
-        const next = [entry, ...prev];
-        writeJson(STORAGE_KEYS.feedLogs, next);
-        return next;
-      });
-      scheduleReminderIfEnabled(profile, settings);
+      const next = [entry, ...feedLogsRef.current];
+      feedLogsRef.current = next;
+      setFeedLogs(next);
+      writeJson(STORAGE_KEYS.feedLogs, next);
+      scheduleReminderIfEnabled(profileRef.current, settingsRef.current);
       return entry;
     },
-    [profile, scheduleReminderIfEnabled, settings]
+    [scheduleReminderIfEnabled]
   );
 
   const restoreFeedLog = useCallback((entry: FeedLog) => {
-    setFeedLogs((prev) => {
-      if (prev.some((f) => f.id === entry.id)) return prev;
-      const next = [entry, ...prev].sort((a, b) => b.startedAt.localeCompare(a.startedAt));
-      writeJson(STORAGE_KEYS.feedLogs, next);
-      return next;
-    });
+    const prev = feedLogsRef.current;
+    if (prev.some((f) => f.id === entry.id)) return;
+    const next = [entry, ...prev].sort((a, b) => compareIsoDesc(a.startedAt, b.startedAt));
+    feedLogsRef.current = next;
+    setFeedLogs(next);
+    writeJson(STORAGE_KEYS.feedLogs, next);
   }, []);
 
   const updateFeedLog = useCallback((id: string, patch: Partial<Omit<FeedLog, 'id'>>) => {
-    setFeedLogs((prev) => {
-      const next = prev.map((item) => (item.id === id ? { ...item, ...patch } : item));
-      writeJson(STORAGE_KEYS.feedLogs, next);
-      return next;
-    });
+    const next = feedLogsRef.current.map((item) => (item.id === id ? { ...item, ...patch } : item));
+    feedLogsRef.current = next;
+    setFeedLogs(next);
+    writeJson(STORAGE_KEYS.feedLogs, next);
   }, []);
 
   const deleteFeedLog = useCallback((id: string) => {
-    setFeedLogs((prev) => {
-      const next = prev.filter((item) => item.id !== id);
-      writeJson(STORAGE_KEYS.feedLogs, next);
-      return next;
-    });
+    const next = feedLogsRef.current.filter((item) => item.id !== id);
+    feedLogsRef.current = next;
+    setFeedLogs(next);
+    writeJson(STORAGE_KEYS.feedLogs, next);
   }, []);
 
   const addDiaperLog = useCallback(
@@ -263,67 +352,61 @@ export function AppProvider({ children }: PropsWithChildren) {
         loggedAt: loggedAt ?? new Date().toISOString(),
         note,
       };
-      setDiaperLogs((prev) => {
-        const next = [entry, ...prev];
-        writeJson(STORAGE_KEYS.diaperLogs, next);
-        return next;
-      });
+      const next = [entry, ...diaperLogsRef.current];
+      diaperLogsRef.current = next;
+      setDiaperLogs(next);
+      writeJson(STORAGE_KEYS.diaperLogs, next);
       return entry;
     },
     []
   );
 
   const restoreDiaperLog = useCallback((entry: DiaperLog) => {
-    setDiaperLogs((prev) => {
-      if (prev.some((d) => d.id === entry.id)) return prev;
-      const next = [entry, ...prev].sort((a, b) => b.loggedAt.localeCompare(a.loggedAt));
-      writeJson(STORAGE_KEYS.diaperLogs, next);
-      return next;
-    });
+    const prev = diaperLogsRef.current;
+    if (prev.some((d) => d.id === entry.id)) return;
+    const next = [entry, ...prev].sort((a, b) => compareIsoDesc(a.loggedAt, b.loggedAt));
+    diaperLogsRef.current = next;
+    setDiaperLogs(next);
+    writeJson(STORAGE_KEYS.diaperLogs, next);
   }, []);
 
   const updateDiaperLog = useCallback((id: string, patch: Partial<Omit<DiaperLog, 'id'>>) => {
-    setDiaperLogs((prev) => {
-      const next = prev.map((item) => (item.id === id ? { ...item, ...patch } : item));
-      writeJson(STORAGE_KEYS.diaperLogs, next);
-      return next;
-    });
+    const next = diaperLogsRef.current.map((item) => (item.id === id ? { ...item, ...patch } : item));
+    diaperLogsRef.current = next;
+    setDiaperLogs(next);
+    writeJson(STORAGE_KEYS.diaperLogs, next);
   }, []);
 
   const deleteDiaperLog = useCallback((id: string) => {
-    setDiaperLogs((prev) => {
-      const next = prev.filter((item) => item.id !== id);
-      writeJson(STORAGE_KEYS.diaperLogs, next);
-      return next;
-    });
+    const next = diaperLogsRef.current.filter((item) => item.id !== id);
+    diaperLogsRef.current = next;
+    setDiaperLogs(next);
+    writeJson(STORAGE_KEYS.diaperLogs, next);
   }, []);
 
   const addGrowthEntry = useCallback((input: Omit<GrowthEntry, 'id'>): GrowthEntry => {
     const entry: GrowthEntry = { ...input, id: generateId('growth') };
-    setGrowthLogs((prev) => {
-      const next = [...prev, entry].sort((a, b) => a.date.localeCompare(b.date));
-      writeJson(STORAGE_KEYS.growthLogs, next);
-      return next;
-    });
+    const next = [...growthLogsRef.current, entry].sort((a, b) => a.date.localeCompare(b.date));
+    growthLogsRef.current = next;
+    setGrowthLogs(next);
+    writeJson(STORAGE_KEYS.growthLogs, next);
     return entry;
   }, []);
 
   const updateGrowthEntry = useCallback((id: string, patch: Partial<Omit<GrowthEntry, 'id'>>) => {
-    setGrowthLogs((prev) => {
-      const next = prev
-        .map((item) => (item.id === id ? { ...item, ...patch } : item))
-        .sort((a, b) => a.date.localeCompare(b.date));
-      writeJson(STORAGE_KEYS.growthLogs, next);
-      return next;
-    });
+    const next = growthLogsRef.current
+      .map((item) => (item.id === id ? { ...item, ...patch } : item))
+      .sort((a, b) => a.date.localeCompare(b.date));
+    growthLogsRef.current = next;
+    setGrowthLogs(next);
+    writeJson(STORAGE_KEYS.growthLogs, next);
   }, []);
 
   const deleteGrowthEntry = useCallback((id: string) => {
-    setGrowthLogs((prev) => {
-      const next = prev.filter((item) => item.id !== id);
-      writeJson(STORAGE_KEYS.growthLogs, next);
-      return next;
-    });
+    const next = growthLogsRef.current.filter((item) => item.id !== id);
+    growthLogsRef.current = next;
+    setGrowthLogs(next);
+    writeJson(STORAGE_KEYS.growthLogs, next);
   }, []);
 
   const logMeal = useCallback((foodId: string, slot: MealLog['slot']): MealLog => {
@@ -335,37 +418,34 @@ export function AppProvider({ children }: PropsWithChildren) {
       loggedAt: now.toISOString(),
       dateKey: toLocalDateKey(now),
     };
-    setMealLogs((prev) => {
-      const next = [entry, ...prev];
-      writeJson(STORAGE_KEYS.mealLogs, next);
-      return next;
-    });
+    const next = [entry, ...mealLogsRef.current];
+    mealLogsRef.current = next;
+    setMealLogs(next);
+    writeJson(STORAGE_KEYS.mealLogs, next);
     return entry;
   }, []);
 
   const restoreMealLog = useCallback((entry: MealLog) => {
-    setMealLogs((prev) => {
-      if (prev.some((m) => m.id === entry.id)) return prev;
-      const next = [entry, ...prev].sort((a, b) => b.loggedAt.localeCompare(a.loggedAt));
-      writeJson(STORAGE_KEYS.mealLogs, next);
-      return next;
-    });
+    const prev = mealLogsRef.current;
+    if (prev.some((m) => m.id === entry.id)) return;
+    const next = [entry, ...prev].sort((a, b) => compareIsoDesc(a.loggedAt, b.loggedAt));
+    mealLogsRef.current = next;
+    setMealLogs(next);
+    writeJson(STORAGE_KEYS.mealLogs, next);
   }, []);
 
   const removeMealLog = useCallback((id: string) => {
-    setMealLogs((prev) => {
-      const next = prev.filter((m) => m.id !== id);
-      writeJson(STORAGE_KEYS.mealLogs, next);
-      return next;
-    });
+    const next = mealLogsRef.current.filter((m) => m.id !== id);
+    mealLogsRef.current = next;
+    setMealLogs(next);
+    writeJson(STORAGE_KEYS.mealLogs, next);
   }, []);
 
   const updateTriedFood = useCallback((record: TriedFoodRecord) => {
-    setTriedFoods((prev) => {
-      const next = { ...prev, [record.foodId]: record };
-      writeJson(STORAGE_KEYS.triedFoods, next);
-      return next;
-    });
+    const next = { ...triedFoodsRef.current, [record.foodId]: record };
+    triedFoodsRef.current = next;
+    setTriedFoods(next);
+    writeJson(STORAGE_KEYS.triedFoods, next);
   }, []);
 
   const toggleDailyChecklist = useCallback(
@@ -373,261 +453,221 @@ export function AppProvider({ children }: PropsWithChildren) {
       dateKey: string,
       field: 'vitD3Given' | 'ironDropsGiven' | 'momMealTaken' | 'momStretched' | 'momRested'
     ) => {
-      setChecklists((prev) => {
-        const current = prev[dateKey] ?? {
-          dateKey,
-          vitD3Given: false,
-          ironDropsGiven: false,
-          momWaterGlasses: 0,
-          momMealTaken: false,
-          momStretched: false,
-          momRested: false,
-        };
-        const next = {
-          ...prev,
-          [dateKey]: { ...current, [field]: !current[field] },
-        };
-        writeJson(STORAGE_KEYS.checklists, next);
-        return next;
-      });
-    },
-    []
-  );
-
-  const adjustMomWater = useCallback((dateKey: string, delta: number) => {
-    setChecklists((prev) => {
+      const prev = checklistsRef.current;
       const current = prev[dateKey] ?? {
         dateKey,
         vitD3Given: false,
         ironDropsGiven: false,
         momWaterGlasses: 0,
+        momMealTaken: false,
+        momStretched: false,
+        momRested: false,
       };
-      const nextCount = Math.max(0, Math.min(16, (current.momWaterGlasses ?? 0) + delta));
       const next = {
         ...prev,
-        [dateKey]: { ...current, momWaterGlasses: nextCount },
+        [dateKey]: { ...current, [field]: !current[field] },
       };
+      checklistsRef.current = next;
+      setChecklists(next);
       writeJson(STORAGE_KEYS.checklists, next);
-      return next;
-    });
-  }, []);
-
-  const toggleGuideBookmark = useCallback((topicId: string) => {
-    setBookmarkedGuideIds((prev) => {
-      const exists = prev.includes(topicId);
-      const next = exists ? prev.filter((id) => id !== topicId) : [topicId, ...prev];
-      writeJson(STORAGE_KEYS.bookmarkedGuides, next);
-      return next;
-    });
-  }, []);
-
-  const syncVaccineReminder = useCallback(
-    (
-      nextRecords: Record<string, VaccineRecord>,
-      targetProfile: BabyProfile | null,
-      targetSettings: AppSettings
-    ) => {
-      if (!targetProfile || !targetSettings.vaccineRemindersEnabled || targetSettings.vaccineTrackingEnabled === false) {
-        void cancelVaccineDueReminder();
-        return;
-      }
-      const next = getNextPriorityVaccines(targetProfile.dob, nextRecords);
-      const first = next.nextMilestoneItems[0];
-      if (first && next.nextMilestoneDateKey) {
-        void scheduleVaccineDueReminder(
-          `${first.item.stageLabel}: ${first.item.shortName}`,
-          next.nextMilestoneDateKey,
-          targetProfile.name || 'baby'
-        );
-      } else {
-        void cancelVaccineDueReminder();
-      }
     },
     []
   );
 
-  const logVaccine = useCallback(
-    (record: VaccineRecord) => {
-      setVaccineRecords((prev) => {
-        const next = { ...prev, [record.vaccineId]: record };
-        writeJson(STORAGE_KEYS.vaccineRecords, next);
-        syncVaccineReminder(next, profile, settings);
-        return next;
-      });
-    },
-    [profile, settings, syncVaccineReminder]
-  );
+  const adjustMomWater = useCallback((dateKey: string, delta: number) => {
+    const prev = checklistsRef.current;
+    const current = prev[dateKey] ?? {
+      dateKey,
+      vitD3Given: false,
+      ironDropsGiven: false,
+      momWaterGlasses: 0,
+    };
+    const nextCount = Math.max(0, Math.min(16, (current.momWaterGlasses ?? 0) + delta));
+    const next = {
+      ...prev,
+      [dateKey]: { ...current, momWaterGlasses: nextCount },
+    };
+    checklistsRef.current = next;
+    setChecklists(next);
+    writeJson(STORAGE_KEYS.checklists, next);
+  }, []);
 
-  const logVaccinesBatch = useCallback(
-    (records: VaccineRecord[]) => {
-      if (records.length === 0) return;
-      setVaccineRecords((prev) => {
-        const next = { ...prev };
-        for (const r of records) {
-          next[r.vaccineId] = r;
-        }
-        writeJson(STORAGE_KEYS.vaccineRecords, next);
-        syncVaccineReminder(next, profile, settings);
-        return next;
-      });
-    },
-    [profile, settings, syncVaccineReminder]
-  );
+  const toggleGuideBookmark = useCallback((topicId: string) => {
+    const prev = bookmarkedGuideIdsRef.current;
+    const exists = prev.includes(topicId);
+    const next = exists ? prev.filter((id) => id !== topicId) : [topicId, ...prev];
+    bookmarkedGuideIdsRef.current = next;
+    setBookmarkedGuideIds(next);
+    writeJson(STORAGE_KEYS.bookmarkedGuides, next);
+  }, []);
 
-  const removeVaccineRecord = useCallback(
-    (vaccineId: string) => {
-      setVaccineRecords((prev) => {
-        const next = { ...prev };
-        delete next[vaccineId];
-        writeJson(STORAGE_KEYS.vaccineRecords, next);
-        syncVaccineReminder(next, profile, settings);
-        return next;
-      });
-    },
-    [profile, settings, syncVaccineReminder]
-  );
+  const logVaccine = useCallback((record: VaccineRecord) => {
+    const next = { ...vaccineRecordsRef.current, [record.vaccineId]: record };
+    vaccineRecordsRef.current = next;
+    setVaccineRecords(next);
+    writeJson(STORAGE_KEYS.vaccineRecords, next);
+  }, []);
+
+  const logVaccinesBatch = useCallback((records: VaccineRecord[]) => {
+    if (records.length === 0) return;
+    const next = { ...vaccineRecordsRef.current };
+    for (const r of records) {
+      next[r.vaccineId] = r;
+    }
+    vaccineRecordsRef.current = next;
+    setVaccineRecords(next);
+    writeJson(STORAGE_KEYS.vaccineRecords, next);
+  }, []);
+
+  const removeVaccineRecord = useCallback((vaccineId: string) => {
+    const next = { ...vaccineRecordsRef.current };
+    delete next[vaccineId];
+    vaccineRecordsRef.current = next;
+    setVaccineRecords(next);
+    writeJson(STORAGE_KEYS.vaccineRecords, next);
+  }, []);
 
   const appendChatMessages = useCallback((messages: ChatMessage[]) => {
-    setChatMessages((prev) => {
-      const next = [...prev, ...messages].slice(-80);
-      writeJson(STORAGE_KEYS.chatMessages, next);
-      return next;
-    });
+    const next = [...chatMessagesRef.current, ...messages].slice(-80);
+    chatMessagesRef.current = next;
+    setChatMessages(next);
+    writeJson(STORAGE_KEYS.chatMessages, next);
   }, []);
 
   const clearChatMessages = useCallback(() => {
+    chatMessagesRef.current = [];
     setChatMessages([]);
     writeJson(STORAGE_KEYS.chatMessages, []);
   }, []);
 
   const updateSettings = useCallback(
     (patch: Partial<AppSettings>) => {
-      setSettings((prev) => {
-        const next = { ...prev, ...patch };
-        writeJson(STORAGE_KEYS.settings, next);
-        if (patch.feedRemindersEnabled === false) {
-          void cancelFeedReminders();
-        }
-        if (patch.vitD3ReminderEnabled === false) {
-          void cancelVitD3Reminder();
-        } else if (
-          patch.vitD3ReminderEnabled === true ||
-          (next.vitD3ReminderEnabled &&
-            (patch.vitD3ReminderHour !== undefined || patch.vitD3ReminderMinute !== undefined))
-        ) {
-          void scheduleDailyVitD3Reminder(
-            next.vitD3ReminderHour,
-            next.vitD3ReminderMinute,
-            profile?.name || 'baby'
-          );
-        }
-        if (
-          patch.vaccineRemindersEnabled !== undefined ||
-          patch.vaccineTrackingEnabled !== undefined
-        ) {
-          syncVaccineReminder(vaccineRecords, profile, next);
-        }
-        return next;
-      });
+      const next = { ...settingsRef.current, ...patch };
+      settingsRef.current = next;
+      setSettings(next);
+      writeJson(STORAGE_KEYS.settings, next);
+
+      if (patch.feedRemindersEnabled === false) {
+        void cancelFeedReminders();
+      } else if (patch.feedRemindersEnabled === true) {
+        scheduleReminderIfEnabled(profileRef.current, next);
+      }
+
+      if (patch.vitD3ReminderEnabled === false) {
+        void cancelVitD3Reminder();
+      } else if (
+        patch.vitD3ReminderEnabled === true ||
+        (next.vitD3ReminderEnabled &&
+          (patch.vitD3ReminderHour !== undefined || patch.vitD3ReminderMinute !== undefined))
+      ) {
+        void scheduleDailyVitD3Reminder(
+          next.vitD3ReminderHour,
+          next.vitD3ReminderMinute,
+          profileRef.current?.name || 'baby'
+        );
+      }
     },
-    [profile, syncVaccineReminder, vaccineRecords]
+    [scheduleReminderIfEnabled]
   );
 
   const startOrResumeTimer = useCallback((side: BreastSide) => {
     const now = Date.now();
-    setActiveTimer((prev) => {
-      let next: ActiveBreastTimer;
-      if (!prev) {
-        next = {
-          isRunning: true,
-          activeSide: side,
-          segmentStartedAt: now,
-          sessionStartedAt: now,
-          leftAccumulatedSeconds: 0,
-          rightAccumulatedSeconds: 0,
-        };
-      } else if (prev.isRunning) {
-        return prev;
-      } else {
-        next = {
-          ...prev,
-          isRunning: true,
-          activeSide: side,
-          segmentStartedAt: now,
-        };
-      }
-      writeJson(STORAGE_KEYS.activeTimer, next);
-      void showOngoingNursingNotification(next.activeSide, next.sessionStartedAt);
-      return next;
-    });
+    const prev = activeTimerRef.current;
+    let next: ActiveBreastTimer;
+    if (!prev) {
+      next = {
+        isRunning: true,
+        activeSide: side,
+        segmentStartedAt: now,
+        sessionStartedAt: now,
+        leftAccumulatedSeconds: 0,
+        rightAccumulatedSeconds: 0,
+      };
+    } else if (prev.isRunning) {
+      return;
+    } else {
+      next = {
+        ...prev,
+        isRunning: true,
+        activeSide: side,
+        segmentStartedAt: now,
+      };
+    }
+    activeTimerRef.current = next;
+    setActiveTimer(next);
+    writeJson(STORAGE_KEYS.activeTimer, next);
+    void showOngoingNursingNotification(next.activeSide, next.sessionStartedAt);
   }, []);
 
   const pauseTimer = useCallback(() => {
     const now = Date.now();
-    setActiveTimer((prev) => {
-      if (!prev || !prev.isRunning || !prev.segmentStartedAt) return prev;
-      const elapsed = Math.max(0, Math.floor((now - prev.segmentStartedAt) / 1000));
-      const next: ActiveBreastTimer = {
-        ...prev,
-        isRunning: false,
-        segmentStartedAt: null,
-        leftAccumulatedSeconds:
-          prev.activeSide === 'left'
-            ? prev.leftAccumulatedSeconds + elapsed
-            : prev.leftAccumulatedSeconds,
-        rightAccumulatedSeconds:
-          prev.activeSide === 'right'
-            ? prev.rightAccumulatedSeconds + elapsed
-            : prev.rightAccumulatedSeconds,
-      };
-      writeJson(STORAGE_KEYS.activeTimer, next);
-      void dismissOngoingNursingNotification();
-      return next;
-    });
+    const prev = activeTimerRef.current;
+    if (!prev || !prev.isRunning || !prev.segmentStartedAt) return;
+    const elapsed = Math.max(0, Math.floor((now - prev.segmentStartedAt) / 1000));
+    const next: ActiveBreastTimer = {
+      ...prev,
+      isRunning: false,
+      segmentStartedAt: null,
+      leftAccumulatedSeconds:
+        prev.activeSide === 'left'
+          ? prev.leftAccumulatedSeconds + elapsed
+          : prev.leftAccumulatedSeconds,
+      rightAccumulatedSeconds:
+        prev.activeSide === 'right'
+          ? prev.rightAccumulatedSeconds + elapsed
+          : prev.rightAccumulatedSeconds,
+    };
+    activeTimerRef.current = next;
+    setActiveTimer(next);
+    writeJson(STORAGE_KEYS.activeTimer, next);
+    void dismissOngoingNursingNotification();
   }, []);
 
   const switchTimerSide = useCallback((nextSide: BreastSide) => {
     const now = Date.now();
-    setActiveTimer((prev) => {
-      if (!prev) {
-        const started: ActiveBreastTimer = {
-          isRunning: true,
-          activeSide: nextSide,
-          segmentStartedAt: now,
-          sessionStartedAt: now,
-          leftAccumulatedSeconds: 0,
-          rightAccumulatedSeconds: 0,
-        };
-        writeJson(STORAGE_KEYS.activeTimer, started);
-        void showOngoingNursingNotification(started.activeSide, started.sessionStartedAt);
-        return started;
-      }
-      const elapsed =
-        prev.isRunning && prev.segmentStartedAt
-          ? Math.max(0, Math.floor((now - prev.segmentStartedAt) / 1000))
-          : 0;
-      const next: ActiveBreastTimer = {
-        ...prev,
+    const prev = activeTimerRef.current;
+    if (!prev) {
+      const started: ActiveBreastTimer = {
+        isRunning: true,
         activeSide: nextSide,
-        segmentStartedAt: prev.isRunning ? now : null,
-        leftAccumulatedSeconds:
-          prev.activeSide === 'left'
-            ? prev.leftAccumulatedSeconds + elapsed
-            : prev.leftAccumulatedSeconds,
-        rightAccumulatedSeconds:
-          prev.activeSide === 'right'
-            ? prev.rightAccumulatedSeconds + elapsed
-            : prev.rightAccumulatedSeconds,
+        segmentStartedAt: now,
+        sessionStartedAt: now,
+        leftAccumulatedSeconds: 0,
+        rightAccumulatedSeconds: 0,
       };
-      writeJson(STORAGE_KEYS.activeTimer, next);
-      if (next.isRunning) {
-        void showOngoingNursingNotification(next.activeSide, next.sessionStartedAt);
-      }
-      return next;
-    });
+      activeTimerRef.current = started;
+      setActiveTimer(started);
+      writeJson(STORAGE_KEYS.activeTimer, started);
+      void showOngoingNursingNotification(started.activeSide, started.sessionStartedAt);
+      return;
+    }
+    const elapsed =
+      prev.isRunning && prev.segmentStartedAt
+        ? Math.max(0, Math.floor((now - prev.segmentStartedAt) / 1000))
+        : 0;
+    const next: ActiveBreastTimer = {
+      ...prev,
+      activeSide: nextSide,
+      segmentStartedAt: prev.isRunning ? now : null,
+      leftAccumulatedSeconds:
+        prev.activeSide === 'left'
+          ? prev.leftAccumulatedSeconds + elapsed
+          : prev.leftAccumulatedSeconds,
+      rightAccumulatedSeconds:
+        prev.activeSide === 'right'
+          ? prev.rightAccumulatedSeconds + elapsed
+          : prev.rightAccumulatedSeconds,
+    };
+    activeTimerRef.current = next;
+    setActiveTimer(next);
+    writeJson(STORAGE_KEYS.activeTimer, next);
+    if (next.isRunning) {
+      void showOngoingNursingNotification(next.activeSide, next.sessionStartedAt);
+    }
   }, []);
 
   const discardTimer = useCallback(() => {
+    activeTimerRef.current = null;
     setActiveTimer(null);
     writeJson(STORAGE_KEYS.activeTimer, null);
     void dismissOngoingNursingNotification();
@@ -635,117 +675,166 @@ export function AppProvider({ children }: PropsWithChildren) {
 
   const finishTimerAndSave = useCallback(
     (extra?: Partial<Pick<FeedLog, 'burped' | 'spitUp' | 'mood' | 'note'>>): FeedLog | null => {
-      if (!activeTimer) return null;
-      const now = Date.now();
-      const elapsed =
-        activeTimer.isRunning && activeTimer.segmentStartedAt
-          ? Math.max(0, Math.floor((now - activeTimer.segmentStartedAt) / 1000))
-          : 0;
-      const leftSeconds =
-        activeTimer.leftAccumulatedSeconds + (activeTimer.activeSide === 'left' ? elapsed : 0);
-      const rightSeconds =
-        activeTimer.rightAccumulatedSeconds + (activeTimer.activeSide === 'right' ? elapsed : 0);
+      if (finishingTimerRef.current) return null;
+      const timer = activeTimerRef.current;
+      if (!timer) return null;
 
-      const finalLeft = leftSeconds === 0 && rightSeconds === 0 ? 60 : leftSeconds;
-      const entry = addFeedLog({
-        type: 'breast',
-        startedAt: new Date(activeTimer.sessionStartedAt).toISOString(),
-        endedAt: new Date(now).toISOString(),
-        leftSeconds: finalLeft,
-        rightSeconds,
-        lastSide: activeTimer.activeSide,
-        utensil: 'breast',
-        burped: extra?.burped ?? false,
-        spitUp: extra?.spitUp ?? 'none',
-        mood: extra?.mood ?? 'calm',
-        note: extra?.note,
-      });
+      finishingTimerRef.current = true;
+      try {
+        const now = Date.now();
+        const elapsed =
+          timer.isRunning && timer.segmentStartedAt
+            ? Math.max(0, Math.floor((now - timer.segmentStartedAt) / 1000))
+            : 0;
+        const leftSeconds =
+          timer.leftAccumulatedSeconds + (timer.activeSide === 'left' ? elapsed : 0);
+        const rightSeconds =
+          timer.rightAccumulatedSeconds + (timer.activeSide === 'right' ? elapsed : 0);
 
-      setActiveTimer(null);
-      writeJson(STORAGE_KEYS.activeTimer, null);
-      void dismissOngoingNursingNotification();
-      return entry;
+        const isZero = leftSeconds === 0 && rightSeconds === 0;
+        const finalLeft = isZero && timer.activeSide === 'left' ? 60 : leftSeconds;
+        const finalRight = isZero && timer.activeSide === 'right' ? 60 : rightSeconds;
+
+        // Clear timer before saving so rapid double-taps can never duplicate a feed log (QA-7).
+        activeTimerRef.current = null;
+        setActiveTimer(null);
+        writeJson(STORAGE_KEYS.activeTimer, null);
+        void dismissOngoingNursingNotification();
+
+        return addFeedLog({
+          type: 'breast',
+          startedAt: new Date(timer.sessionStartedAt).toISOString(),
+          endedAt: new Date(now).toISOString(),
+          leftSeconds: finalLeft,
+          rightSeconds: finalRight,
+          lastSide: timer.activeSide,
+          utensil: 'breast',
+          burped: extra?.burped ?? false,
+          spitUp: extra?.spitUp ?? 'none',
+          mood: extra?.mood ?? 'calm',
+          note: extra?.note,
+        });
+      } finally {
+        finishingTimerRef.current = false;
+      }
     },
-    [activeTimer, addFeedLog]
+    [addFeedLog]
   );
 
   const loadDemoData = useCallback(() => {
     const demo = buildDemoData();
-    setFeedLogs((prev) => {
-      const merged = [...demo.feedLogs, ...prev.filter((f) => !f.id.startsWith('demo_'))];
-      writeJson(STORAGE_KEYS.feedLogs, merged);
-      return merged;
-    });
-    setDiaperLogs((prev) => {
-      const merged = [...demo.diaperLogs, ...prev.filter((d) => !d.id.startsWith('demo_'))];
-      writeJson(STORAGE_KEYS.diaperLogs, merged);
-      return merged;
-    });
-    setGrowthLogs((prev) => {
-      const merged = [...demo.growthLogs, ...prev.filter((g) => !g.id.startsWith('demo_'))].sort(
-        (a, b) => a.date.localeCompare(b.date)
-      );
-      writeJson(STORAGE_KEYS.growthLogs, merged);
-      return merged;
-    });
-    setSettings((prev) => {
-      const next = { ...prev, isDemoDataLoaded: true };
-      writeJson(STORAGE_KEYS.settings, next);
-      return next;
-    });
+    const nextFeeds = [...demo.feedLogs, ...feedLogsRef.current.filter((f) => !f.id.startsWith('demo_'))];
+    const nextDiapers = [...demo.diaperLogs, ...diaperLogsRef.current.filter((d) => !d.id.startsWith('demo_'))];
+    const nextGrowth = [...demo.growthLogs, ...growthLogsRef.current.filter((g) => !g.id.startsWith('demo_'))].sort(
+      (a, b) => a.date.localeCompare(b.date)
+    );
+    const nextSettings = { ...settingsRef.current, isDemoDataLoaded: true };
+
+    feedLogsRef.current = nextFeeds;
+    diaperLogsRef.current = nextDiapers;
+    growthLogsRef.current = nextGrowth;
+    settingsRef.current = nextSettings;
+
+    setFeedLogs(nextFeeds);
+    setDiaperLogs(nextDiapers);
+    setGrowthLogs(nextGrowth);
+    setSettings(nextSettings);
+
+    writeJson(STORAGE_KEYS.feedLogs, nextFeeds);
+    writeJson(STORAGE_KEYS.diaperLogs, nextDiapers);
+    writeJson(STORAGE_KEYS.growthLogs, nextGrowth);
+    writeJson(STORAGE_KEYS.settings, nextSettings);
   }, []);
 
   const clearDemoData = useCallback(() => {
-    setFeedLogs((prev) => {
-      const next = prev.filter((f) => !f.id.startsWith('demo_'));
-      writeJson(STORAGE_KEYS.feedLogs, next);
-      return next;
-    });
-    setDiaperLogs((prev) => {
-      const next = prev.filter((d) => !d.id.startsWith('demo_'));
-      writeJson(STORAGE_KEYS.diaperLogs, next);
-      return next;
-    });
-    setGrowthLogs((prev) => {
-      const next = prev.filter((g) => !g.id.startsWith('demo_'));
-      writeJson(STORAGE_KEYS.growthLogs, next);
-      return next;
-    });
-    setSettings((prev) => {
-      const next = { ...prev, isDemoDataLoaded: false };
-      writeJson(STORAGE_KEYS.settings, next);
-      return next;
-    });
+    const nextFeeds = feedLogsRef.current.filter((f) => !f.id.startsWith('demo_'));
+    const nextDiapers = diaperLogsRef.current.filter((d) => !d.id.startsWith('demo_'));
+    const nextGrowth = growthLogsRef.current.filter((g) => !g.id.startsWith('demo_'));
+    const nextSettings = { ...settingsRef.current, isDemoDataLoaded: false };
+
+    feedLogsRef.current = nextFeeds;
+    diaperLogsRef.current = nextDiapers;
+    growthLogsRef.current = nextGrowth;
+    settingsRef.current = nextSettings;
+
+    setFeedLogs(nextFeeds);
+    setDiaperLogs(nextDiapers);
+    setGrowthLogs(nextGrowth);
+    setSettings(nextSettings);
+
+    writeJson(STORAGE_KEYS.feedLogs, nextFeeds);
+    writeJson(STORAGE_KEYS.diaperLogs, nextDiapers);
+    writeJson(STORAGE_KEYS.growthLogs, nextGrowth);
+    writeJson(STORAGE_KEYS.settings, nextSettings);
   }, []);
 
   const importBackupData = useCallback((backup: AppDataBackup) => {
+    const sortedGrowth = [...backup.growthLogs].sort((a, b) => a.date.localeCompare(b.date));
+    const nextSettings = { ...DEFAULT_SETTINGS, ...backup.settings };
+    const nextBookmarks = Array.isArray(backup.bookmarkedGuideIds) ? backup.bookmarkedGuideIds : [];
+    const nextVaccines = backup.vaccineRecords ?? {};
+
+    profileRef.current = backup.profile;
+    feedLogsRef.current = backup.feedLogs;
+    diaperLogsRef.current = backup.diaperLogs;
+    growthLogsRef.current = sortedGrowth;
+    mealLogsRef.current = backup.mealLogs;
+    triedFoodsRef.current = backup.triedFoods;
+    checklistsRef.current = backup.checklists;
+    chatMessagesRef.current = backup.chatMessages;
+    settingsRef.current = nextSettings;
+    activeTimerRef.current = null;
+    bookmarkedGuideIdsRef.current = nextBookmarks;
+    vaccineRecordsRef.current = nextVaccines;
+
     setProfile(backup.profile);
     setFeedLogs(backup.feedLogs);
     setDiaperLogs(backup.diaperLogs);
-    setGrowthLogs(backup.growthLogs);
+    setGrowthLogs(sortedGrowth);
     setMealLogs(backup.mealLogs);
     setTriedFoods(backup.triedFoods);
     setChecklists(backup.checklists);
     setChatMessages(backup.chatMessages);
-    setSettings({ ...DEFAULT_SETTINGS, ...backup.settings });
-    setBookmarkedGuideIds(Array.isArray(backup.bookmarkedGuideIds) ? backup.bookmarkedGuideIds : []);
-    const nextVaccines = backup.vaccineRecords ?? {};
+    setSettings(nextSettings);
+    setActiveTimer(null);
+    setBookmarkedGuideIds(nextBookmarks);
     setVaccineRecords(nextVaccines);
+    setQueuedChatPrompt(null);
 
     writeJson(STORAGE_KEYS.profile, backup.profile);
     writeJson(STORAGE_KEYS.feedLogs, backup.feedLogs);
     writeJson(STORAGE_KEYS.diaperLogs, backup.diaperLogs);
-    writeJson(STORAGE_KEYS.growthLogs, backup.growthLogs);
+    writeJson(STORAGE_KEYS.growthLogs, sortedGrowth);
     writeJson(STORAGE_KEYS.mealLogs, backup.mealLogs);
     writeJson(STORAGE_KEYS.triedFoods, backup.triedFoods);
     writeJson(STORAGE_KEYS.checklists, backup.checklists);
     writeJson(STORAGE_KEYS.chatMessages, backup.chatMessages);
-    writeJson(STORAGE_KEYS.settings, { ...DEFAULT_SETTINGS, ...backup.settings });
-    writeJson(
-      STORAGE_KEYS.bookmarkedGuides,
-      Array.isArray(backup.bookmarkedGuideIds) ? backup.bookmarkedGuideIds : []
-    );
+    writeJson(STORAGE_KEYS.settings, nextSettings);
+    writeJson(STORAGE_KEYS.activeTimer, null);
+    writeJson(STORAGE_KEYS.bookmarkedGuides, nextBookmarks);
     writeJson(STORAGE_KEYS.vaccineRecords, nextVaccines);
+
+    void dismissOngoingNursingNotification();
+    if (nextSettings.feedRemindersEnabled && backup.profile) {
+      const age = getBabyAgeBreakdown(backup.profile.dob);
+      const mins =
+        backup.profile.targetFeedIntervalMins && backup.profile.targetFeedIntervalMins > 0
+          ? backup.profile.targetFeedIntervalMins
+          : getDefaultFeedIntervalMins(age.months, age.totalDays);
+      void scheduleNextFeedReminder(mins, backup.profile.name || 'baby');
+    } else {
+      void cancelFeedReminders();
+    }
+    if (nextSettings.vitD3ReminderEnabled) {
+      void scheduleDailyVitD3Reminder(
+        nextSettings.vitD3ReminderHour,
+        nextSettings.vitD3ReminderMinute,
+        backup.profile?.name || 'baby'
+      );
+    } else {
+      void cancelVitD3Reminder();
+    }
+    // Vaccine due reminder re-syncs automatically via the useEffect above.
   }, []);
 
   const resetAllData = useCallback(() => {
@@ -754,6 +843,20 @@ export function AppProvider({ children }: PropsWithChildren) {
     void cancelVitD3Reminder();
     void cancelVaccineDueReminder();
     void dismissOngoingNursingNotification();
+
+    profileRef.current = null;
+    feedLogsRef.current = [];
+    diaperLogsRef.current = [];
+    growthLogsRef.current = [];
+    mealLogsRef.current = [];
+    triedFoodsRef.current = {};
+    checklistsRef.current = {};
+    chatMessagesRef.current = [];
+    settingsRef.current = DEFAULT_SETTINGS;
+    activeTimerRef.current = null;
+    bookmarkedGuideIdsRef.current = [];
+    vaccineRecordsRef.current = {};
+
     setProfile(null);
     setFeedLogs([]);
     setDiaperLogs([]);
@@ -766,6 +869,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     setActiveTimer(null);
     setBookmarkedGuideIds([]);
     setVaccineRecords({});
+    setQueuedChatPrompt(null);
   }, []);
 
   const value = useMemo<AppContextValue>(
@@ -786,7 +890,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       vaccineRecords,
       queuedChatPrompt,
       queueChatPrompt,
-      consumeQueuedChatPrompt,
+      clearQueuedChatPrompt,
       saveProfile,
       addFeedLog,
       restoreFeedLog,
@@ -839,7 +943,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       vaccineRecords,
       queuedChatPrompt,
       queueChatPrompt,
-      consumeQueuedChatPrompt,
+      clearQueuedChatPrompt,
       saveProfile,
       addFeedLog,
       restoreFeedLog,

@@ -28,9 +28,10 @@ function NourishDiapersLayout(
   var dark = environment && environment.colorScheme === 'dark';
   var bg = dark ? '#171316' : '#FFF9F2';
   var textMain = dark ? '#F8F1EC' : '#2E2520';
-  var textMuted = dark ? '#A3938B' : '#5F5249';
-  var sky = '#2F72AB';
-  var mint = '#247F5A';
+  var textMuted = dark ? '#AFA098' : '#6A5D53';
+  var onTint = dark ? '#171316' : '#FFFFFF';
+  var skyBg = dark ? '#7AB9EC' : '#2F72AB';
+  var mintText = dark ? '#8ADBB6' : '#1D6E4D';
 
   var mainValue = props.diaperEnabled
     ? props.wetCount + 'W · ' + props.dirtyCount + 'D'
@@ -49,8 +50,8 @@ function NourishDiapersLayout(
         paddingAll(12),
         openURL('feeder://log'),
       ]}>
-      <Column modifiers={[background(sky), cornerRadius(10), padding(8, 3, 8, 3)]}>
-        <Text color="#FFFFFF" style={{ fontSize: 10, fontWeight: 'bold' }}>
+      <Column modifiers={[background(skyBg), cornerRadius(10), padding(8, 3, 8, 3)]}>
+        <Text color={onTint} style={{ fontSize: 11, fontWeight: 'bold' }}>
           {props.diaperEnabled ? 'DIAPERS' : 'MOM CARE'}
         </Text>
       </Column>
@@ -66,7 +67,7 @@ function NourishDiapersLayout(
 
       <Spacer modifiers={[height(12)]} />
 
-      <Text color={mint} maxLines={1} style={{ fontSize: 11, fontWeight: 'bold' }}>
+      <Text color={mintText} maxLines={1} style={{ fontSize: 11, fontWeight: 'bold' }}>
         {footerText}
       </Text>
     </Column>

@@ -13,17 +13,37 @@ export function TimingDotStrip({
 }) {
   const theme = useTheme();
   const width = 320;
-  const height = 56;
+  const height = 64;
   const padX = 12;
   const trackW = width - padX * 2;
-  const lineY = 24;
+  const lineY = 34;
 
   const marks = [0, 6, 12, 18, 24];
   const colorForType = (type: FeedType) =>
     type === 'breast' ? theme.primary : type === 'expressed' ? theme.veg : theme.info;
 
+  // Stack nearby points cleanly so overlapping feeds remain individually visible (TH-17).
+  const placed: { cx: number; cy: number; type: FeedType; key: string }[] = [];
+  const sorted = [...points].sort((a, b) => a.hour - b.hour);
+  for (let idx = 0; idx < sorted.length; idx++) {
+    const p = sorted[idx];
+    const cx = padX + (Math.min(24, Math.max(0, p.hour)) / 24) * trackW;
+    let level = 0;
+    for (const prev of placed) {
+      if (Math.abs(prev.cx - cx) < 12) {
+        level += 1;
+      }
+    }
+    const cy = lineY - Math.min(2, level) * 10;
+    placed.push({ cx, cy, type: p.type, key: `${p.hour}_${idx}` });
+  }
+
   return (
-    <View style={styles.wrap}>
+    <View
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel={`Today feeding rhythm with ${points.length} feeds across 24 hours`}
+      style={styles.wrap}>
       <Svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`}>
         <Line
           x1={padX}
@@ -41,29 +61,25 @@ export function TimingDotStrip({
             <SvgText
               key={h}
               x={x}
-              y={46}
-              fontSize="10.5"
+              y={54}
+              fontSize="11.5"
               fill={theme.textSecondary}
               textAnchor={h === 0 ? 'start' : h === 24 ? 'end' : 'middle'}>
               {txt}
             </SvgText>
           );
         })}
-        {points.map((p, idx) => {
-          const cx = padX + Math.min(24, Math.max(0, p.hour)) / 24 * trackW;
-          const cy = lineY + (idx % 2 === 0 ? 0 : -6);
-          return (
-            <Circle
-              key={`${p.hour}_${idx}`}
-              cx={cx}
-              cy={cy}
-              r={6.5}
-              fill={colorForType(p.type)}
-              stroke={theme.surface}
-              strokeWidth={1.5}
-            />
-          );
-        })}
+        {placed.map((p) => (
+          <Circle
+            key={p.key}
+            cx={p.cx}
+            cy={p.cy}
+            r={6.5}
+            fill={colorForType(p.type)}
+            stroke={theme.surface}
+            strokeWidth={1.5}
+          />
+        ))}
       </Svg>
       <View style={styles.legend}>
         <LegendItem color={theme.primary} label="Breast" />

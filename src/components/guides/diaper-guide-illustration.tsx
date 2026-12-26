@@ -8,7 +8,10 @@ import { useTheme } from '@/hooks/use-theme';
 export function DiaperGuideIllustration() {
   const theme = useTheme();
   return (
-    <View style={[styles.wrap, { backgroundColor: theme.infoSoft, borderColor: theme.border }]}>
+    <View
+      accessibilityRole="image"
+      accessibilityLabel="Illustration of a clean diaper, warm water bowl with cotton cloth, and rash barrier cream on a changing mat"
+      style={[styles.wrap, { backgroundColor: theme.infoSoft, borderColor: theme.border }]}>
       <Svg width="100%" height={156} viewBox="0 0 320 156">
         <G>
           {/* Soft changing mat */}
@@ -40,8 +43,8 @@ export function DiaperGuideIllustration() {
           </G>
 
           {/* Decorative botanical leaves */}
-          <Circle cx="46" cy="46" r="4" fill={theme.veg} opacity={0.35} />
-          <Circle cx="274" cy="110" r="5" fill={theme.primary} opacity={0.28} />
+          <Circle cx="46" cy="46" r="4" fill={theme.vegText} opacity={0.65} />
+          <Circle cx="274" cy="110" r="5" fill={theme.primaryText} opacity={0.6} />
         </G>
       </Svg>
       <ThemedText type="caption" themeColor="textSecondary" style={styles.caption}>

@@ -34,7 +34,7 @@ import { VaccineTrackerModal } from '@/components/vaccines/vaccine-tracker-modal
 import { WidgetStudioModal } from '@/components/widgets/app-widgets';
 import { RECOMMENDED_GEMINI_MODELS } from '@/constants/ai';
 import { BottomTabInset, MaxContentWidth, Radius, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { useIsDarkMode, useTheme } from '@/hooks/use-theme';
 import { LANGUAGE_OPTIONS } from '@/i18n/translations';
 import { exportFeedsCsv, exportJsonBackup, pickAndReadBackupJson } from '@/services/backup';
 import { normalizeGeminiModelId, testGeminiConnection } from '@/services/gemini';
@@ -60,12 +60,17 @@ import {
   computeDailySeries,
   computeTodaySummary,
 } from '@/utils/analytics';
-import { getBabyAgeBreakdown } from '@/utils/baby-age';
-
-const ML_PER_OZ = 29.5735;
+import {
+  getBabyAgeBreakdown,
+  isFutureYmd,
+  isValidYmd,
+  ML_PER_OZ,
+  parseStrictNumber,
+} from '@/utils/baby-age';
 
 export function ProfileScreenBody() {
   const theme = useTheme();
+  const isDark = useIsDarkMode();
   const router = useRouter();
   const params = useLocalSearchParams<{ section?: string }>();
   const t = useT();
@@ -122,6 +127,14 @@ export function ProfileScreenBody() {
   const [showKeySteps, setShowKeySteps] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const testAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
+      if (testAbortRef.current) testAbortRef.current.abort();
+    };
+  }, []);
 
   useEffect(() => {
     if (params.section === 'trends') {
@@ -182,26 +195,34 @@ export function ProfileScreenBody() {
   };
 
   const handleSaveProfile = () => {
-    if (!name.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(dob.trim())) {
-      showStatus('Please provide a valid name and YYYY-MM-DD birth date.');
+    const cleanDob = dob.trim();
+    if (!name.trim() || !isValidYmd(cleanDob) || isFutureYmd(cleanDob)) {
+      showStatus('Please provide a valid name and non-future YYYY-MM-DD birth date.');
       return;
     }
-    const parsedW = Number.parseFloat(birthWeight);
-    if (!Number.isFinite(parsedW) || parsedW < 0.5 || parsedW > 10) {
+    const parsedW = parseStrictNumber(birthWeight);
+    if (parsedW === null || parsedW < 0.5 || parsedW > 10) {
       showStatus('Enter a valid birth weight between 0.5 kg and 10.0 kg.');
       return;
     }
-    const parsedInt = Number.parseInt(intervalMins, 10);
+    let validInterval: number | undefined;
+    if (intervalMins.trim()) {
+      const parsedInt = parseStrictNumber(intervalMins);
+      if (parsedInt === null || !Number.isInteger(parsedInt) || parsedInt < 60 || parsedInt > 480) {
+        showStatus('Target gap must be a whole number between 60 and 480 minutes.');
+        return;
+      }
+      validInterval = parsedInt;
+    }
     saveProfile({
       name: name.trim(),
-      dob: dob.trim(),
+      dob: cleanDob,
       gender: profile?.gender ?? 'neutral',
       birthWeightKg: parsedW,
       primaryFeedMode: feedMode,
       dietPreference: diet,
       regionPreference: region,
-      targetFeedIntervalMins:
-        Number.isFinite(parsedInt) && parsedInt >= 60 && parsedInt <= 480 ? parsedInt : undefined,
+      targetFeedIntervalMins: validInterval,
     });
     setEditing(false);
     showStatus('Baby profile updated!');
@@ -252,14 +273,24 @@ export function ProfileScreenBody() {
       return;
     }
     const modelToTest = normalizeGeminiModelId(customModel || settings.geminiModelId);
+    if (testAbortRef.current) testAbortRef.current.abort();
+    const controller = new AbortController();
+    testAbortRef.current = controller;
     setTestingKey(true);
     try {
-      await testGeminiConnection(keyToTest, modelToTest);
-      showStatus(`Gemini connected cleanly on ${modelToTest}!`);
+      await testGeminiConnection(keyToTest, modelToTest, controller.signal);
+      if (!controller.signal.aborted) {
+        showStatus(`Gemini connected cleanly on ${modelToTest}!`);
+      }
     } catch (e) {
-      showStatus(e instanceof Error ? e.message : 'Connection test failed.');
+      if (!controller.signal.aborted) {
+        showStatus(e instanceof Error ? e.message : 'Connection test failed.');
+      }
     } finally {
-      setTestingKey(false);
+      if (testAbortRef.current === controller) {
+        testAbortRef.current = null;
+        setTestingKey(false);
+      }
     }
   };
 
@@ -289,8 +320,12 @@ export function ProfileScreenBody() {
       showStatus('7-day pediatrician summary copied — ready for WhatsApp!');
     } catch {
       if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
-        await navigator.clipboard.writeText(summaryText);
-        showStatus('7-day pediatrician summary copied!');
+        try {
+          await navigator.clipboard.writeText(summaryText);
+          showStatus('7-day pediatrician summary copied!');
+        } catch {
+          showStatus('Could not copy summary. Please grant clipboard permission.');
+        }
       } else {
         showStatus('Could not share or copy summary.');
       }
@@ -628,7 +663,7 @@ export function ProfileScreenBody() {
                         showStatus(v ? 'Diaper logs enabled!' : 'Diaper logs hidden.');
                       }}
                       trackColor={{ false: theme.backgroundSelected, true: theme.info }}
-                      thumbColor={theme.surface}
+                      thumbColor={isDark ? (settings.diaperTrackingEnabled !== false ? theme.onTint : theme.text) : '#FFFFFF'}
                     />
                   </View>
                   <View style={styles.switchRow}>
@@ -645,7 +680,7 @@ export function ProfileScreenBody() {
                         showStatus(v ? 'Vaccine logs enabled!' : 'Vaccine logs hidden.');
                       }}
                       trackColor={{ false: theme.backgroundSelected, true: theme.primary }}
-                      thumbColor={theme.surface}
+                      thumbColor={isDark ? (settings.vaccineTrackingEnabled !== false ? theme.onTint : theme.text) : '#FFFFFF'}
                     />
                   </View>
                   <View style={styles.twoCol}>
@@ -683,6 +718,7 @@ export function ProfileScreenBody() {
                 <Card style={styles.card}>
                   <Pressable
                     accessibilityRole="button"
+                    accessibilityState={{ expanded: openLanguage }}
                     onPress={() => setOpenLanguage((v) => !v)}
                     style={styles.collapseHeader}>
                     <AppIcon name="globe" size={18} color={theme.primaryText} />
@@ -692,7 +728,7 @@ export function ProfileScreenBody() {
                         {activeLang ? `${activeLang.nativeLabel} · ${activeLang.englishLabel}` : 'English'}
                       </ThemedText>
                     </View>
-                    <AppIcon name={openLanguage ? 'close' : 'chevronRight'} size={16} color={theme.textMuted} />
+                    <AppIcon name={openLanguage ? 'chevronUp' : 'chevronDown'} size={16} color={theme.textMuted} />
                   </Pressable>
                   {openLanguage ? (
                     <View style={{ gap: Spacing.two }}>
@@ -721,6 +757,7 @@ export function ProfileScreenBody() {
                 <Card style={styles.card}>
                   <Pressable
                     accessibilityRole="button"
+                    accessibilityState={{ expanded: openReminders }}
                     onPress={() => setOpenReminders((v) => !v)}
                     style={styles.collapseHeader}>
                     <AppIcon name="bell" size={18} color={theme.vegText} />
@@ -730,7 +767,7 @@ export function ProfileScreenBody() {
                         Feed: {settings.feedRemindersEnabled ? 'On' : 'Off'} · D3: {settings.vitD3ReminderEnabled ? 'On' : 'Off'}
                       </ThemedText>
                     </View>
-                    <AppIcon name={openReminders ? 'close' : 'chevronRight'} size={16} color={theme.textMuted} />
+                    <AppIcon name={openReminders ? 'chevronUp' : 'chevronDown'} size={16} color={theme.textMuted} />
                   </Pressable>
                   {openReminders ? (
                     <View style={{ gap: Spacing.three }}>
@@ -745,7 +782,7 @@ export function ProfileScreenBody() {
                           value={settings.feedRemindersEnabled}
                           onValueChange={(v) => void handleToggleReminder('feedRemindersEnabled', v)}
                           trackColor={{ false: theme.backgroundSelected, true: theme.primary }}
-                          thumbColor={theme.surface}
+                          thumbColor={isDark ? (settings.feedRemindersEnabled ? theme.onTint : theme.text) : '#FFFFFF'}
                         />
                       </View>
                       <View style={styles.switchRow}>
@@ -759,7 +796,7 @@ export function ProfileScreenBody() {
                           value={settings.vitD3ReminderEnabled}
                           onValueChange={(v) => void handleToggleReminder('vitD3ReminderEnabled', v)}
                           trackColor={{ false: theme.backgroundSelected, true: theme.veg }}
-                          thumbColor={theme.surface}
+                          thumbColor={isDark ? (settings.vitD3ReminderEnabled ? theme.onTint : theme.text) : '#FFFFFF'}
                         />
                       </View>
                       <View style={styles.chipRow}>
@@ -781,6 +818,7 @@ export function ProfileScreenBody() {
                 <Card style={styles.card}>
                   <Pressable
                     accessibilityRole="button"
+                    accessibilityState={{ expanded: openAiSetup }}
                     onPress={() => setOpenAiSetup((v) => !v)}
                     style={styles.collapseHeader}>
                     <AppIcon name="key" size={18} color={theme.lavenderText} />
@@ -791,7 +829,7 @@ export function ProfileScreenBody() {
                       </ThemedText>
                     </View>
                     <Badge label={keyBadgeLabel} tone={keyBadgeTone} />
-                    <AppIcon name={openAiSetup ? 'close' : 'chevronRight'} size={16} color={theme.textMuted} />
+                    <AppIcon name={openAiSetup ? 'chevronUp' : 'chevronDown'} size={16} color={theme.textMuted} />
                   </Pressable>
                   {openAiSetup ? (
                     <View style={{ gap: Spacing.two + 2 }}>
@@ -802,13 +840,14 @@ export function ProfileScreenBody() {
                       </ThemedText>
                       <Pressable
                         accessibilityRole="button"
+                        accessibilityState={{ expanded: showKeySteps }}
                         onPress={() => setShowKeySteps((v) => !v)}
                         style={[styles.keyHelpToggle, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
                         <AppIcon name="info" size={15} color={theme.infoText} />
                         <ThemedText type="caption" style={{ flex: 1, fontWeight: '600', color: theme.infoText }}>
                           {showKeySteps ? 'Hide 3-step setup guide' : 'How to get a free Gemini API key'}
                         </ThemedText>
-                        <AppIcon name={showKeySteps ? 'close' : 'chevronRight'} size={15} color={theme.infoText} />
+                        <AppIcon name={showKeySteps ? 'chevronUp' : 'chevronDown'} size={15} color={theme.infoText} />
                       </Pressable>
                       {showKeySteps ? (
                         <View style={[styles.keyStepsBox, { backgroundColor: theme.infoSoft }]}>
@@ -884,10 +923,12 @@ export function ProfileScreenBody() {
                           size="sm"
                           onPress={() => {
                             const cleaned = normalizeGeminiModelId(customModel);
-                            if (cleaned) {
+                            if (cleaned && /^[a-zA-Z0-9._-]+$/.test(cleaned)) {
                               setCustomModel(cleaned);
                               updateSettings({ geminiModelId: cleaned });
                               showStatus(`Active model set to ${cleaned}`);
+                            } else {
+                              showStatus('Use only letters, numbers, dots, hyphens, or underscores in model ID.');
                             }
                           }}
                         />
@@ -900,6 +941,7 @@ export function ProfileScreenBody() {
                 <Card style={styles.card}>
                   <Pressable
                     accessibilityRole="button"
+                    accessibilityState={{ expanded: openBackup }}
                     onPress={() => setOpenBackup((v) => !v)}
                     style={styles.collapseHeader}>
                     <AppIcon name="download" size={18} color={theme.infoText} />
@@ -909,7 +951,7 @@ export function ProfileScreenBody() {
                         100% local · JSON, CSV & reset options
                       </ThemedText>
                     </View>
-                    <AppIcon name={openBackup ? 'close' : 'chevronRight'} size={16} color={theme.textMuted} />
+                    <AppIcon name={openBackup ? 'chevronUp' : 'chevronDown'} size={16} color={theme.textMuted} />
                   </Pressable>
                   {openBackup ? (
                     <View style={{ gap: Spacing.two + 2 }}>
@@ -956,7 +998,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.three,
-    minHeight: 36,
+    minHeight: 44,
   },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two },
   profileHead: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three, flex: 1 },
@@ -977,7 +1019,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.two,
     paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two,
+    paddingVertical: Spacing.two + 2,
+    minHeight: 42,
     borderRadius: Radius.md,
     borderCurve: 'continuous',
     borderWidth: 1,

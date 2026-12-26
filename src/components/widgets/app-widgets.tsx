@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Modal,
   Platform,
@@ -91,7 +91,7 @@ const WIDGET_META: Record<
 export function useResolvedWidgetPrefs(): WidgetPreference[] {
   const { settings, profile } = useApp();
   const saved = settings.widgetPrefs;
-  if (!saved || saved.length === 0) {
+  if (!Array.isArray(saved) || saved.length === 0) {
     const months = profile ? getBabyAgeBreakdown(profile.dob).months : 0;
     if (months < 6) {
       return DEFAULT_WIDGET_PREFS.map((def) =>
@@ -100,7 +100,18 @@ export function useResolvedWidgetPrefs(): WidgetPreference[] {
     }
     return DEFAULT_WIDGET_PREFS;
   }
-  const map = new Map(saved.map((p) => [p.id, p]));
+  const map = new Map(
+    saved
+      .filter(
+        (p): p is WidgetPreference =>
+          !!p &&
+          typeof p === 'object' &&
+          typeof p.id === 'string' &&
+          typeof p.enabled === 'boolean' &&
+          typeof p.size === 'string'
+      )
+      .map((p) => [p.id, p])
+  );
   return DEFAULT_WIDGET_PREFS.map((def) => map.get(def.id) ?? def);
 }
 
@@ -194,7 +205,7 @@ export function HomeWidgetBoard({
                 style={[
                   styles.smallSlot,
                   styles.addSlot,
-                  { borderColor: theme.border, backgroundColor: theme.backgroundElement },
+                  { borderColor: theme.inputBorder, backgroundColor: theme.backgroundElement },
                 ]}>
                 <AppIcon name="plus" size={20} color={theme.textMuted} />
                 <ThemedText type="caption" themeColor="textMuted">
@@ -521,8 +532,9 @@ export function WidgetCard({
           </View>
           <Pressable
             accessibilityRole="button"
+            accessibilityLabel="Toggle Vitamin D3 given"
             disabled={previewMode}
-            hitSlop={6}
+            hitSlop={8}
             onPress={() => {
               toggleDailyChecklist(todayKey, 'vitD3Given');
               onToast?.(
@@ -539,11 +551,17 @@ export function WidgetCard({
         <ThemedText type="headline">{momWater} / 8 glasses</ThemedText>
         <Pressable
           accessibilityRole="button"
+          accessibilityLabel="Add one glass of water"
           disabled={previewMode}
           onPress={() => {
+            if (momWater >= 16) {
+              onToast?.('Maximum 16 glasses logged today');
+              return;
+            }
+            const next = momWater + 1;
             adjustMomWater(todayKey, 1);
             onToast?.(
-              momWater + 1 >= 8 ? 'Water goal reached (8/8)!' : `Water ${momWater + 1}/8!`,
+              next >= 8 ? `Water ${next}/8 — goal reached!` : `Water ${next}/8!`,
               () => adjustMomWater(todayKey, -1)
             );
           }}
@@ -610,15 +628,24 @@ export function WidgetStudioModal({
   onClose: () => void;
 }) {
   const theme = useTheme();
+  const isDark = useIsDarkMode();
   const { settings, updateSettings } = useApp();
   const prefs = useResolvedWidgetPrefs();
   const [selectedPreviewId, setSelectedPreviewId] = useState<WidgetId>('next_feed');
   const [previewSize, setPreviewSize] = useState<WidgetSize>('medium');
   const [toast, setToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   const flash = (msg: string) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     setToast(msg);
-    setTimeout(() => setToast(null), 2400);
+    toastTimerRef.current = setTimeout(() => setToast(null), 2400);
   };
 
   const patchWidget = (id: WidgetId, patch: Partial<WidgetPreference>) => {
@@ -655,6 +682,7 @@ export function WidgetStudioModal({
           </View>
           <Pressable
             accessibilityRole="button"
+            accessibilityLabel="Close widget studio"
             hitSlop={8}
             onPress={onClose}
             style={[styles.closeBtn, { backgroundColor: theme.backgroundElement }]}>
@@ -723,7 +751,8 @@ export function WidgetStudioModal({
                           <Pressable
                             key={sz}
                             accessibilityRole="button"
-                            hitSlop={4}
+                            accessibilityLabel={`Set ${meta.title} size to ${sz}`}
+                            hitSlop={6}
                             onPress={() => {
                               setSelectedPreviewId(pref.id);
                               patchWidget(pref.id, { size: sz, enabled: true });
@@ -766,7 +795,7 @@ export function WidgetStudioModal({
                         );
                       }}
                       trackColor={{ false: theme.backgroundSelected, true: theme.primary }}
-                      thumbColor={theme.surface}
+                      thumbColor={isDark ? (pref.enabled ? theme.onTint : theme.text) : '#FFFFFF'}
                     />
                   </Pressable>
                 );
@@ -814,7 +843,7 @@ const styles = StyleSheet.create({
     minHeight: 128,
     borderRadius: Radius.tile,
     borderCurve: 'continuous',
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderStyle: 'dashed',
     alignItems: 'center',
     justifyContent: 'center',
@@ -856,7 +885,8 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 7,
+    paddingVertical: 8,
+    minHeight: 38,
     borderRadius: Radius.md,
   },
   rowBetween: {
@@ -880,8 +910,8 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
   },
   closeBtn: {
-    width: 36,
-    height: 36,
+    width: 40,
+    height: 40,
     borderRadius: Radius.full,
     alignItems: 'center',
     justifyContent: 'center',
@@ -904,11 +934,11 @@ const styles = StyleSheet.create({
     borderRadius: Radius.sm,
   },
   miniSizePill: {
-    minWidth: 28,
-    height: 24,
+    minWidth: 34,
+    height: 32,
     borderRadius: Radius.full,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 6,
+    paddingHorizontal: 8,
   },
 });

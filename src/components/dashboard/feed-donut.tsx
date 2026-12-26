@@ -31,7 +31,11 @@ export function FeedDonut({
 
   return (
     <View style={styles.row}>
-      <View style={[styles.ringWrap, { width: size, height: size }]}>
+      <View
+        accessible
+        accessibilityRole="image"
+        accessibilityLabel={`Feed mix today: ${breast} breast, ${expressed} expressed, ${formula} formula (${total} total)`}
+        style={[styles.ringWrap, { width: size, height: size }]}>
         <Svg width={size} height={size}>
           <Circle
             cx={size / 2}

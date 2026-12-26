@@ -21,7 +21,13 @@ import { useTheme } from '@/hooks/use-theme';
 import { LANGUAGE_OPTIONS } from '@/i18n/translations';
 import { useApp, useT } from '@/store/app-context';
 import type { DietPreference, FeedMode, Gender, RegionPreference } from '@/types/models';
-import { getBabyAgeBreakdown, toLocalDateKey } from '@/utils/baby-age';
+import {
+  getBabyAgeBreakdown,
+  isFutureYmd,
+  isValidYmd,
+  parseStrictNumber,
+  toLocalDateKey,
+} from '@/utils/baby-age';
 
 function dateDaysAgo(days: number): string {
   const d = new Date();
@@ -47,7 +53,7 @@ export function OnboardingScreen() {
   const [seedDemo, setSeedDemo] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const agePreview = /^\d{4}-\d{2}-\d{2}$/.test(dob.trim())
+  const agePreview = isValidYmd(dob.trim()) && !isFutureYmd(dob.trim())
     ? getBabyAgeBreakdown(dob.trim())
     : null;
   const isNewbornUnder30d = agePreview !== null && agePreview.totalDays >= 0 && agePreview.totalDays < 30;
@@ -57,12 +63,13 @@ export function OnboardingScreen() {
       setError('Please enter your baby’s name or a sweet nickname.');
       return false;
     }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(dob.trim())) {
-      setError('Use date format YYYY-MM-DD (or tap a quick preset below).');
+    const cleanDob = dob.trim();
+    if (!isValidYmd(cleanDob) || isFutureYmd(cleanDob)) {
+      setError('Use a valid non-future date in YYYY-MM-DD format (or tap a quick preset below).');
       return false;
     }
-    const weight = Number.parseFloat(birthWeight);
-    if (!Number.isFinite(weight) || weight < 0.5 || weight > 10) {
+    const weight = parseStrictNumber(birthWeight);
+    if (weight === null || weight < 0.5 || weight > 10) {
       setError('Enter a valid birth weight between 0.5 kg and 10.0 kg.');
       return false;
     }
@@ -71,8 +78,8 @@ export function OnboardingScreen() {
   };
 
   const handleFinish = () => {
-    const weight = Number.parseFloat(birthWeight);
-    const validWeight = Number.isFinite(weight) && weight >= 0.5 && weight <= 10 ? weight : 3.0;
+    const weight = parseStrictNumber(birthWeight);
+    const validWeight = weight !== null && weight >= 0.5 && weight <= 10 ? weight : 3.0;
 
     saveProfile({
       name: name.trim(),
@@ -325,6 +332,8 @@ export function OnboardingScreen() {
                     const selected = diet === opt.id;
                     const color =
                       opt.tone === 'veg' ? theme.veg : opt.tone === 'egg' ? theme.egg : theme.nonVeg;
+                    const textColor =
+                      opt.tone === 'veg' ? theme.vegText : opt.tone === 'egg' ? theme.eggText : theme.nonVegText;
                     const soft =
                       opt.tone === 'veg'
                         ? theme.vegSoft
@@ -344,14 +353,14 @@ export function OnboardingScreen() {
                           },
                         ]}>
                         <View style={styles.optionText}>
-                          <ThemedText type="headline" style={{ color: selected ? color : theme.text }}>
+                          <ThemedText type="headline" style={{ color: selected ? textColor : theme.text }}>
                             {opt.title}
                           </ThemedText>
                           <ThemedText type="small" themeColor="textSecondary">
                             {opt.desc}
                           </ThemedText>
                         </View>
-                        <AppIcon name={selected ? 'checkCircle' : 'leaf'} size={22} color={selected ? color : theme.textMuted} />
+                        <AppIcon name={selected ? 'checkCircle' : 'leaf'} size={22} color={selected ? textColor : theme.textMuted} />
                       </Pressable>
                     );
                   })}

@@ -33,8 +33,8 @@ export function Chip({
               : theme.primary;
 
   const fg = selected
-    ? tone === 'egg' && theme.onTint === '#FFFFFF'
-      ? '#FFFFFF'
+    ? tone === 'egg'
+      ? '#171316'
       : theme.onTint
     : theme.textSecondary;
 
@@ -48,7 +48,7 @@ export function Chip({
         styles.chip,
         {
           backgroundColor: selected ? activeBg : theme.backgroundElement,
-          borderColor: selected ? activeBg : theme.border,
+          borderColor: selected ? activeBg : theme.inputBorder,
           opacity: pressed ? 0.85 : 1,
           transform: [{ scale: pressed ? 0.96 : 1 }],
         },

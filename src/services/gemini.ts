@@ -5,9 +5,14 @@ import {
   MAX_CONTEXT_MESSAGES,
 } from '@/constants/ai';
 import { getLanguageNameForAI, type AppLanguage } from '@/i18n/translations';
-import type { BabyProfile, ChatMessage, DiaperLog, FeedLog } from '@/types/models';
+import type { BabyProfile, ChatMessage, DiaperLog, FeedLog, VolumeUnit } from '@/types/models';
 import { computeTodaySummary } from '@/utils/analytics';
-import { formatElapsedSince, getBabyAgeBreakdown, getStageForAgeMonths } from '@/utils/baby-age';
+import {
+  formatElapsedSince,
+  formatVolume,
+  getBabyAgeBreakdown,
+  getStageForAgeMonths,
+} from '@/utils/baby-age';
 
 export type GeminiErrorCode =
   | 'missing_key'
@@ -34,8 +39,19 @@ export class GeminiApiError extends Error {
   }
 }
 
+const VALID_MODEL_ID_RE = /^[a-zA-Z0-9._-]+$/;
+
 export function normalizeGeminiModelId(raw?: string): string {
   return (raw || DEFAULT_GEMINI_MODEL).trim().replace(/^models\//i, '');
+}
+
+function assertValidModelId(modelId: string): void {
+  if (!VALID_MODEL_ID_RE.test(modelId)) {
+    throw new GeminiApiError(
+      'model_not_found',
+      `Model ID "${modelId}" contains invalid characters. Pick a valid model in Baby Settings.`
+    );
+  }
 }
 
 /**
@@ -46,7 +62,8 @@ export function buildAnonymizedBabyContext(
   profile: BabyProfile | null,
   feedLogs: FeedLog[],
   diaperLogs: DiaperLog[],
-  language: AppLanguage = 'en'
+  language: AppLanguage = 'en',
+  volumeUnit: VolumeUnit = 'ml'
 ): string {
   const langName = getLanguageNameForAI(language);
   if (!profile) {
@@ -87,7 +104,7 @@ export function buildAnonymizedBabyContext(
     `- Regional food style: ${regionLabel}`,
     `- Family diet preference: ${dietLabel}`,
     `- Feeds logged today: ${summary.feedCount}`,
-    `- Total milk volume logged today: ${summary.volumeMl} ml`,
+    `- Total milk volume logged today: ${formatVolume(summary.volumeMl, volumeUnit)}`,
     `- Total nursing time today: ${Math.round(summary.nursingSeconds / 60)} min`,
     `- Wet diapers logged today: ${summary.wetDiapers}, Dirty diapers today: ${summary.dirtyDiapers}`,
     `- Last feed: ${lastFeedText}`,
@@ -161,6 +178,7 @@ export async function sendGeminiChatMessage(params: {
   feedLogs: FeedLog[];
   diaperLogs: DiaperLog[];
   language?: AppLanguage;
+  volumeUnit?: VolumeUnit;
   signal?: AbortSignal;
 }): Promise<string> {
   const apiKey = params.apiKey.trim();
@@ -172,13 +190,15 @@ export async function sendGeminiChatMessage(params: {
   }
 
   const modelId = normalizeGeminiModelId(params.modelId);
+  assertValidModelId(modelId);
   const url = `${GEMINI_API_BASE}/${encodeURIComponent(modelId)}:generateContent`;
 
   const babyContext = buildAnonymizedBabyContext(
     params.profile,
     params.feedLogs,
     params.diaperLogs,
-    params.language ?? 'en'
+    params.language ?? 'en',
+    params.volumeUnit ?? 'ml'
   );
 
   const contents = normalizeConversationHistory(params.history, params.userText);
@@ -200,31 +220,47 @@ export async function sendGeminiChatMessage(params: {
   }
 
   try {
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey,
-      },
-      body: JSON.stringify({
-        system_instruction: {
-          parts: [{ text: `${AI_SYSTEM_INSTRUCTION}\n\n${babyContext}` }],
+    const postGenerate = (includeThinkingConfig: boolean) =>
+      fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
         },
-        contents,
-        generationConfig: {
-          temperature: 0.55,
-          maxOutputTokens: 1200,
-          thinkingConfig: { thinkingBudget: 256 },
-        },
-      }),
-      signal: controller.signal,
-    });
+        body: JSON.stringify({
+          system_instruction: {
+            parts: [{ text: `${AI_SYSTEM_INSTRUCTION}\n\n${babyContext}` }],
+          },
+          contents,
+          generationConfig: {
+            temperature: 0.55,
+            maxOutputTokens: 1200,
+            ...(includeThinkingConfig ? { thinkingConfig: { thinkingBudget: 256 } } : {}),
+          },
+        }),
+        signal: controller.signal,
+      });
+
+    let response = await postGenerate(true);
 
     let data: GeminiResponsePayload | null = null;
     try {
       data = (await response.json()) as GeminiResponsePayload;
     } catch {
       data = null;
+    }
+
+    // Retry cleanly once without thinkingConfig if the selected model rejects that field.
+    if (
+      response.status === 400 &&
+      /thinking|unknown name/i.test(data?.error?.message ?? '')
+    ) {
+      response = await postGenerate(false);
+      try {
+        data = (await response.json()) as GeminiResponsePayload;
+      } catch {
+        data = null;
+      }
     }
 
     if (!response.ok) {
@@ -316,7 +352,7 @@ export async function sendGeminiChatMessage(params: {
     return text;
   } catch (err) {
     if (err instanceof GeminiApiError) throw err;
-    if (err instanceof Error && err.name === 'AbortError') {
+    if ((err as { name?: string } | null)?.name === 'AbortError') {
       if (timedOut) {
         throw new GeminiApiError(
           'timeout',
@@ -337,36 +373,83 @@ export async function sendGeminiChatMessage(params: {
 
 export async function testGeminiConnection(
   apiKey: string,
-  modelId: string
+  modelId: string,
+  signal?: AbortSignal
 ): Promise<string> {
   const cleanKey = apiKey.trim();
   const cleanModel = normalizeGeminiModelId(modelId);
+  assertValidModelId(cleanModel);
   const url = `${GEMINI_API_BASE}/${encodeURIComponent(cleanModel)}:generateContent`;
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 15000);
+  let timedOut = false;
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, 15000);
+  const onExternalAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) {
+      clearTimeout(timeoutId);
+      throw new GeminiApiError('aborted', 'Connection test cancelled.');
+    }
+    signal.addEventListener('abort', onExternalAbort);
+  }
   try {
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': cleanKey,
-      },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: 'Reply with OK' }] }],
-        generationConfig: { maxOutputTokens: 64, thinkingConfig: { thinkingBudget: 0 } },
-      }),
-      signal: controller.signal,
-    });
+    const postPing = (includeThinkingConfig: boolean) =>
+      fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': cleanKey,
+        },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: 'Reply with OK' }] }],
+          generationConfig: {
+            maxOutputTokens: 64,
+            ...(includeThinkingConfig ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+          },
+        }),
+        signal: controller.signal,
+      });
+
+    let response = await postPing(true);
+    let data = (await response.json().catch(() => null)) as GeminiResponsePayload | null;
+    if (
+      response.status === 400 &&
+      /thinking|unknown name/i.test(data?.error?.message ?? '')
+    ) {
+      response = await postPing(false);
+      data = (await response.json().catch(() => null)) as GeminiResponsePayload | null;
+    }
+
     if (!response.ok) {
-      const data = (await response.json().catch(() => null)) as GeminiResponsePayload | null;
-      throw new GeminiApiError(
-        response.status === 404 ? 'model_not_found' : response.status === 429 ? 'rate_limited' : 'invalid_key',
-        data?.error?.message || `Connection failed (${response.status}).`,
-        response.status
-      );
+      const apiMsg = data?.error?.message || `Connection failed (${response.status}).`;
+      const code: GeminiErrorCode =
+        response.status === 401 || response.status === 403
+          ? 'invalid_key'
+          : response.status === 404
+            ? 'model_not_found'
+            : response.status === 429
+              ? 'rate_limited'
+              : response.status === 400
+                ? 'unknown'
+                : response.status >= 500
+                  ? 'network'
+                  : 'unknown';
+      throw new GeminiApiError(code, apiMsg, response.status);
     }
     return `Connected to ${cleanModel}!`;
+  } catch (err) {
+    if (err instanceof GeminiApiError) throw err;
+    if ((err as { name?: string } | null)?.name === 'AbortError') {
+      throw new GeminiApiError(
+        timedOut ? 'timeout' : 'aborted',
+        timedOut ? 'Connection test timed out.' : 'Connection test cancelled.'
+      );
+    }
+    throw new GeminiApiError('network', 'Could not reach Gemini. Check your internet connection.');
   } finally {
     clearTimeout(timeoutId);
+    signal?.removeEventListener('abort', onExternalAbort);
   }
 }

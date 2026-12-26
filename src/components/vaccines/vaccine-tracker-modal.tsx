@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Modal,
@@ -27,11 +27,11 @@ import {
   getNextPriorityVaccines,
   type EvaluatedVaccine,
 } from '@/data/indian-vaccines';
-import { useTheme } from '@/hooks/use-theme';
+import { useIsDarkMode, useTheme } from '@/hooks/use-theme';
 import { requestNotificationPermission } from '@/services/notifications';
 import { useApp } from '@/store/app-context';
 import type { VaccineReaction, VaccineRecord } from '@/types/models';
-import { getBabyAgeBreakdown, toLocalDateKey } from '@/utils/baby-age';
+import { getBabyAgeBreakdown, isFutureYmd, isValidYmd, toLocalDateKey } from '@/utils/baby-age';
 
 const REACTION_OPTIONS: { id: VaccineReaction; label: string }[] = [
   { id: 'none', label: 'No side effects' },
@@ -55,6 +55,7 @@ export function VaccineTrackerModal({
   onClose: () => void;
 }) {
   const theme = useTheme();
+  const isDark = useIsDarkMode();
   const {
     profile,
     settings,
@@ -74,6 +75,12 @@ export function VaccineTrackerModal({
   const [showUipInfo, setShowUipInfo] = useState(false);
   const [toast, setToast] = useState<{ message: string; undo?: () => void } | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   const dob = profile?.dob ?? toLocalDateKey(new Date());
   const ageDays = getBabyAgeBreakdown(dob).totalDays;
@@ -120,13 +127,14 @@ export function VaccineTrackerModal({
   };
 
   const handleSaveDose = (entry: EvaluatedVaccine) => {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(givenDate.trim())) {
-      flash('Enter date as YYYY-MM-DD (or tap Today / Yesterday).');
+    const cleanDate = givenDate.trim();
+    if (!isValidYmd(cleanDate) || isFutureYmd(cleanDate)) {
+      flash('Enter a valid non-future date as YYYY-MM-DD (or tap Today / Yesterday).');
       return;
     }
     logVaccine({
       vaccineId: entry.item.id,
-      givenDate: givenDate.trim(),
+      givenDate: cleanDate,
       reaction,
       clinicNote: clinicNote.trim() || undefined,
     });
@@ -305,7 +313,7 @@ export function VaccineTrackerModal({
                     value={!!settings.vaccineRemindersEnabled}
                     onValueChange={(v) => void handleToggleReminder(v)}
                     trackColor={{ false: theme.backgroundSelected, true: theme.primary }}
-                    thumbColor={theme.surface}
+                    thumbColor={isDark ? (settings.vaccineRemindersEnabled ? theme.onTint : theme.text) : '#FFFFFF'}
                   />
                 </View>
               </Card>
@@ -313,13 +321,14 @@ export function VaccineTrackerModal({
               {/* Plain-English UIP / IAP Glossary Toggle */}
               <Pressable
                 accessibilityRole="button"
+                accessibilityState={{ expanded: showUipInfo }}
                 onPress={() => setShowUipInfo((v) => !v)}
                 style={[styles.uipBar, { backgroundColor: theme.backgroundElement }]}>
                 <AppIcon name="info" size={14} color={theme.infoText} />
                 <ThemedText type="caption" style={{ flex: 1, color: theme.infoText, fontWeight: '600' }}>
                   What do UIP & IAP mean?
                 </ThemedText>
-                <AppIcon name={showUipInfo ? 'close' : 'chevronRight'} size={14} color={theme.infoText} />
+                <AppIcon name={showUipInfo ? 'chevronUp' : 'chevronDown'} size={14} color={theme.infoText} />
               </Pressable>
               {showUipInfo ? (
                 <Card tone="subtle" style={{ gap: 4 }}>
@@ -385,6 +394,8 @@ export function VaccineTrackerModal({
                         </ThemedText>
                         <Pressable
                           accessibilityRole="button"
+                          accessibilityState={{ expanded: detailsOpen }}
+                          accessibilityLabel={detailsOpen ? `Hide details for ${item.shortName}` : `Show details for ${item.shortName}`}
                           hitSlop={8}
                           onPress={() =>
                             setExpandedIds((prev) => ({ ...prev, [item.id]: !prev[item.id] }))
@@ -419,12 +430,20 @@ export function VaccineTrackerModal({
                               : ''}
                             {record.clinicNote ? ` · ${record.clinicNote}` : ''}
                           </ThemedText>
-                          <Pressable onPress={() => openLogForm(entry)} hitSlop={8}>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`Edit ${item.shortName} record`}
+                            onPress={() => openLogForm(entry)}
+                            hitSlop={8}>
                             <ThemedText type="caption" style={{ color: theme.primaryText, fontWeight: '700' }}>
                               Edit
                             </ThemedText>
                           </Pressable>
-                          <Pressable onPress={() => confirmRemoveRecord(entry)} hitSlop={8}>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`Remove ${item.shortName} record`}
+                            onPress={() => confirmRemoveRecord(entry)}
+                            hitSlop={8}>
                             <ThemedText type="caption" style={{ color: theme.dangerText, fontWeight: '700' }}>
                               Remove
                             </ThemedText>
@@ -540,8 +559,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
   },
   closeBtn: {
-    width: 36,
-    height: 36,
+    width: 40,
+    height: 40,
     borderRadius: Radius.full,
     alignItems: 'center',
     justifyContent: 'center',
@@ -570,8 +589,10 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
   },
   detailPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    minHeight: 34,
+    justifyContent: 'center',
     borderRadius: Radius.full,
   },
   uipBar: {
@@ -579,7 +600,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     paddingHorizontal: Spacing.three,
-    paddingVertical: 9,
+    paddingVertical: 10,
+    minHeight: 42,
     borderRadius: Radius.md,
   },
   badgeGroup: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },

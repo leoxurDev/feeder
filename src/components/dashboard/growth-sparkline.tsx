@@ -42,8 +42,10 @@ export function GrowthSparkline({
 
   const polylinePts = coords.map((c) => `${c.x},${c.y}`).join(' ');
 
+  const summaryText = `Growth weight chart across ${entries.length} entries, latest ${entries[entries.length - 1].weightKg.toFixed(2)} kilograms`;
+
   return (
-    <View style={styles.wrap}>
+    <View accessible accessibilityRole="image" accessibilityLabel={summaryText} style={styles.wrap}>
       <Svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`}>
         {coords.length > 1 ? (
           <Polyline
@@ -108,11 +110,11 @@ function GrowthDot({
   return (
     <G>
       <Circle cx={x} cy={y} r={5.5} fill={color} stroke={stroke} strokeWidth={2} />
-      <SvgText x={x} y={Math.max(12, y - 9)} fontSize="10.5" fontWeight="600" fill={textColor} textAnchor={anchor}>
+      <SvgText x={x} y={Math.max(12, y - 9)} fontSize="11.5" fontWeight="600" fill={textColor} textAnchor={anchor}>
         {weightLabel} kg
       </SvgText>
       {dateLabel ? (
-        <SvgText x={x} y={height - 6} fontSize="10" fill={textColor} textAnchor={anchor}>
+        <SvgText x={x} y={height - 5} fontSize="11" fill={textColor} textAnchor={anchor}>
           {dateLabel}
         </SvgText>
       ) : null}

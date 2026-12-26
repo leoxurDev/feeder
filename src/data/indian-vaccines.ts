@@ -4,9 +4,23 @@ import type {
   VaccineStatus,
 } from '@/types/models';
 
-function parseLocalYmd(ymd: string): Date {
+function parseYmdParts(ymd: string): [number, number, number] {
   const [y, m, d] = ymd.split('-').map((n) => Number.parseInt(n, 10));
-  return new Date(y || 2026, (m || 1) - 1, d || 1, 0, 0, 0, 0);
+  return [y || 2026, m || 1, d || 1];
+}
+
+function addDaysYmd(ymd: string, days: number): string {
+  const [y, m, d] = parseYmdParts(ymd);
+  const dt = new Date(y, m - 1, d + days);
+  return toLocalYmd(dt);
+}
+
+function diffCalendarDays(fromYmd: string, toYmd: string): number {
+  const [y1, m1, d1] = parseYmdParts(fromYmd);
+  const [y2, m2, d2] = parseYmdParts(toYmd);
+  const utc1 = Date.UTC(y1, m1 - 1, d1);
+  const utc2 = Date.UTC(y2, m2 - 1, d2);
+  return Math.round((utc2 - utc1) / 86_400_000);
 }
 
 function toLocalYmd(date: Date): string {
@@ -502,18 +516,13 @@ export function evaluateVaccineSchedule(
   records: Record<string, VaccineRecord>,
   now: Date = new Date()
 ): EvaluatedVaccine[] {
-  const birthDate = parseLocalYmd(dob);
-  const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const msPerDay = 1000 * 60 * 60 * 24;
-
-  const babyAgeDays = Math.round((todayMidnight - birthDate.getTime()) / msPerDay);
+  const todayYmd = toLocalYmd(now);
+  const babyAgeDays = diffCalendarDays(dob, todayYmd);
 
   return INDIAN_VACCINE_SCHEDULE.map((item) => {
-    const dueMs = birthDate.getTime() + item.dueDaysFromBirth * msPerDay;
-    const endMs = birthDate.getTime() + item.windowEndDays * msPerDay;
-    const dueDate = new Date(dueMs);
-    const dueDateKey = toLocalYmd(dueDate);
-    const daysUntilDue = Math.round((dueMs - todayMidnight) / msPerDay);
+    const dueDateKey = addDaysYmd(dob, item.dueDaysFromBirth);
+    const overdueCutoffKey = addDaysYmd(dob, item.windowEndDays + 7);
+    const daysUntilDue = diffCalendarDays(todayYmd, dueDateKey);
     const record = records[item.id];
     const isHospitalBirthDose = item.stageLabel === 'At Birth';
 
@@ -523,7 +532,7 @@ export function evaluateVaccineSchedule(
     } else if (isHospitalBirthDose && babyAgeDays < 30) {
       // Calm confirmation state for newborns before parents check hospital discharge notes
       status = 'due_soon';
-    } else if (todayMidnight > endMs + 7 * msPerDay) {
+    } else if (todayYmd > overdueCutoffKey) {
       status = 'overdue';
     } else if (daysUntilDue <= 30) {
       status = 'due_soon';

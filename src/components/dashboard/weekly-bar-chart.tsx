@@ -35,7 +35,11 @@ export function WeeklyBarChart({
         : theme.primary;
 
   return (
-    <View style={styles.wrap}>
+    <View
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel={`${data.length}-day ${unitLabel} bar chart, peak ${maxVal} ${unitLabel}`}
+      style={styles.wrap}>
       <Svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`}>
         {data.map((d, idx) => {
           const val = d[metric];
@@ -104,7 +108,7 @@ function ReactFragmentBar({
           x={centerX}
           y={Math.max(11, y - 5)}
           fill={valColor}
-          fontSize="10"
+          fontSize="11.5"
           fontWeight="700"
           textAnchor="middle">
           {Math.round(val)}
@@ -115,7 +119,7 @@ function ReactFragmentBar({
         x={centerX}
         y={chartBottom + 18}
         fill={labelColor}
-        fontSize="10"
+        fontSize="11"
         fontWeight="600"
         textAnchor="middle">
         {label}

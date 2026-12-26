@@ -57,3 +57,20 @@ test('evaluateVaccineSchedule keeps unlogged birth doses calm (due_soon) for new
   assert.equal(summary.overdue.length, 0);
   assert.equal(summary.nextMilestoneLabel, 'At Birth');
 });
+
+test('evaluateVaccineSchedule computes exact calendar dates across DST transitions (QA-9)', () => {
+  // Spans US/EU autumn DST fall-back (Oct 25 / Nov 1) and spring-forward (Mar 8 / Mar 29)
+  const octDob = '2026-10-01';
+  const novNow = new Date(2026, 10, 12, 12, 0, 0); // 42 days after Oct 1
+  const evaluatedAutumn = evaluateVaccineSchedule(octDob, {}, novNow);
+  const dtp1Autumn = evaluatedAutumn.find((e) => e.item.id === 'dtwp_1');
+  assert.equal(dtp1Autumn?.dueDateKey, '2026-11-12');
+  assert.equal(dtp1Autumn?.daysUntilDue, 0);
+
+  const febDob = '2026-02-20';
+  const aprNow = new Date(2026, 3, 3, 12, 0, 0); // 42 days after Feb 20 (non-leap year)
+  const evaluatedSpring = evaluateVaccineSchedule(febDob, {}, aprNow);
+  const dtp1Spring = evaluatedSpring.find((e) => e.item.id === 'dtwp_1');
+  assert.equal(dtp1Spring?.dueDateKey, '2026-04-03');
+  assert.equal(dtp1Spring?.daysUntilDue, 0);
+});

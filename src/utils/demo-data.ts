@@ -43,7 +43,7 @@ export function buildDemoData(now: Date = new Date()): {
         burped: idx % 4 !== 3,
         spitUp: idx % 6 === 5 ? 'mild' : 'none',
         mood: idx % 5 === 0 ? 'sleepy' : 'calm',
-        note: type === 'expressed' ? 'Fed calmly with paladai' : undefined,
+        note: type === 'expressed' ? 'Fed calmly with spouted cup' : undefined,
       });
 
       if (idx % 2 === 0 || dayOffset === 0) {

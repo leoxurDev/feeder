@@ -45,8 +45,8 @@ export function Card({
 
   const borderColor =
     tone === 'surface'
-      ? isDark && elevated
-        ? 'rgba(248, 241, 236, 0.12)'
+      ? elevated
+        ? theme.borderElevated
         : theme.border
       : tone === 'dangerSoft'
         ? theme.danger

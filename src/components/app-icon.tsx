@@ -24,6 +24,8 @@ export type AppIconName =
   | 'close'
   | 'chevronRight'
   | 'chevronLeft'
+  | 'chevronDown'
+  | 'chevronUp'
   | 'clock'
   | 'water'
   | 'drop'
@@ -81,6 +83,8 @@ const ICON_MAP: Record<AppIconName, { sf: SFSymbol; ion: IoniconName }> = {
   close: { sf: 'xmark', ion: 'close' },
   chevronRight: { sf: 'chevron.right', ion: 'chevron-forward' },
   chevronLeft: { sf: 'chevron.left', ion: 'chevron-back' },
+  chevronDown: { sf: 'chevron.down', ion: 'chevron-down' },
+  chevronUp: { sf: 'chevron.up', ion: 'chevron-up' },
   clock: { sf: 'clock.fill', ion: 'time' },
   water: { sf: 'drop.fill', ion: 'water' },
   drop: { sf: 'drop', ion: 'water-outline' },
@@ -91,7 +95,7 @@ const ICON_MAP: Record<AppIconName, { sf: SFSymbol; ion: IoniconName }> = {
   send: { sf: 'arrow.up', ion: 'arrow-up' },
   copy: { sf: 'doc.on.doc', ion: 'copy-outline' },
   share: { sf: 'square.and.arrow.up', ion: 'share-outline' },
-  upload: { sf: 'square.and.arrow.down', ion: 'cloud-upload-outline' },
+  upload: { sf: 'arrow.up.doc', ion: 'cloud-upload-outline' },
   download: { sf: 'arrow.down.circle', ion: 'download-outline' },
   settings: { sf: 'gearshape.fill', ion: 'settings-outline' },
   bell: { sf: 'bell.fill', ion: 'notifications-outline' },

@@ -35,7 +35,7 @@ export function ClearableInput({
   const [focused, setFocused] = useState(false);
 
   const bg = surfaceTone === 'surface' ? theme.surface : theme.backgroundElement;
-  const borderColor = focused ? theme.primary : theme.border;
+  const borderColor = focused ? theme.primary : theme.inputBorder;
   const canClear = showClear && value.length > 0 && rest.editable !== false;
 
   return (

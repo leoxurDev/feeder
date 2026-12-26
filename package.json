@@ -50,7 +50,7 @@
     "web": "expo start --web",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
-    "test": "node --test src/utils/baby-age.test.ts src/utils/safety.test.ts src/data/mom-care.test.ts src/data/app-tour.test.ts src/data/indian-vaccines.test.ts"
+    "test": "node --test src/utils/baby-age.test.ts src/utils/safety.test.ts src/utils/backup-validation.test.ts src/data/mom-care.test.ts src/data/app-tour.test.ts src/data/indian-vaccines.test.ts"
   },
   "private": true
 }

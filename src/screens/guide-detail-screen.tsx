@@ -70,10 +70,10 @@ export function GuideDetailScreenBody({ topicId }: { topicId: string }) {
           <AppIcon
             name={isRed ? 'warning' : 'sparkles'}
             size={20}
-            color={isRed ? theme.danger : theme.primary}
+            color={isRed ? theme.dangerText : theme.primaryText}
           />
           <View style={{ flex: 1, gap: 2 }}>
-            <ThemedText type="caption" style={{ color: isRed ? theme.danger : theme.primary, fontWeight: '700' }}>
+            <ThemedText type="caption" style={{ color: isRed ? theme.dangerText : theme.primaryText, fontWeight: '700' }}>
               KEY TAKEAWAY
             </ThemedText>
             <ThemedText type="smallBold">{topic.keyTakeaway}</ThemedText>

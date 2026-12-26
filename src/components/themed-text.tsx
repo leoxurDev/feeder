@@ -32,7 +32,7 @@ export function ThemedText({
     <Text
       style={[
         { color: theme[themeColor ?? 'text'] },
-        type === 'linkPrimary' ? { color: theme.primary } : null,
+        type === 'linkPrimary' ? { color: theme.primaryText } : null,
         styles[type],
         style,
       ]}

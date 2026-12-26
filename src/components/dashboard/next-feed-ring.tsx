@@ -44,7 +44,11 @@ export function NextFeedRing({
   }
 
   return (
-    <View style={[styles.wrap, { width: size, height: size }]}>
+    <View
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel={`Next feed ring: ${displaySub} ${displayValue}`}
+      style={[styles.wrap, { width: size, height: size }]}>
       <Svg width={size} height={size}>
         <Circle
           cx={size / 2}

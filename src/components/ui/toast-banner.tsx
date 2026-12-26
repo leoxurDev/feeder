@@ -50,6 +50,7 @@ export function ToastBanner({
         <Pressable
           accessibilityRole="alert"
           accessibilityLiveRegion="polite"
+          accessibilityHint={onDismiss ? 'Double tap to dismiss' : undefined}
           onPress={onDismiss}
           style={[
             styles.pill,
@@ -119,7 +120,9 @@ const styles = StyleSheet.create({
   },
   actionBtn: {
     paddingHorizontal: Spacing.three,
-    paddingVertical: 6,
+    paddingVertical: 8,
+    minHeight: 36,
+    justifyContent: 'center',
     borderRadius: Radius.full,
   },
 });
