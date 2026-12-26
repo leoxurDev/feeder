@@ -126,6 +126,9 @@ export function LogScreenBody() {
     if (Platform.OS === 'ios') {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
     }
+    setBurped(false);
+    setSpitUp('none');
+    setMood('calm');
     setNote('');
     setFormulaNote('');
     setMinutesAgo(0);
@@ -213,7 +216,9 @@ export function LogScreenBody() {
               <>
                 <BreastTimer
                   recommendedSide={summary.recommendedSide}
-                  onSaved={() => flashToast('Nursing session saved!')}
+                  onSaved={(saved) =>
+                    flashToast('Nursing session saved!', () => deleteFeedLog(saved.id))
+                  }
                 />
 
                 {/* Compact 1-Row Quick Diaper Strip */}
@@ -338,7 +343,7 @@ export function LogScreenBody() {
                     <View style={styles.chipRow}>
                       <Chip label="Breast" selected={feedType === 'breast'} onPress={() => setFeedType('breast')} />
                       <Chip label="Formula" selected={feedType === 'formula'} onPress={() => setFeedType('formula')} />
-                      <Chip label="Expressed (EBM)" selected={feedType === 'expressed'} onPress={() => setFeedType('expressed')} />
+                      <Chip label="Expressed Milk" selected={feedType === 'expressed'} onPress={() => setFeedType('expressed')} />
                     </View>
 
                     {feedType === 'breast' ? (
@@ -406,6 +411,7 @@ export function LogScreenBody() {
                     {/* 1-Tap Expandable Comfort & Notes Summary Row */}
                     <Pressable
                       accessibilityRole="button"
+                      accessibilityState={{ expanded: showComfort }}
                       onPress={() => setShowComfort((v) => !v)}
                       style={[styles.comfortSummaryRow, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
                       <ThemedText type="caption" style={{ flex: 1, fontWeight: '600' }} numberOfLines={1}>
@@ -665,6 +671,7 @@ const styles = StyleSheet.create({
   stepper: {
     flex: 1,
     borderRadius: Radius.md,
+    borderCurve: 'continuous',
     borderWidth: 1,
     padding: Spacing.two + 2,
     gap: 6,
@@ -686,6 +693,7 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: Radius.md,
+    borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
   },

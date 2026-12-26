@@ -14,6 +14,8 @@ test('detectRedFlags catches urgent pediatric symptoms', () => {
   assert.equal(detectRedFlags('Baby has a temp of 39').isRedFlag, true);
   assert.equal(detectRedFlags('Swallowed a button battery').isRedFlag, true);
   assert.equal(detectRedFlags('Swallowed a pill').isRedFlag, true);
+  assert.equal(detectRedFlags('Baby swallowed some medicine').isRedFlag, true);
+  assert.equal(detectRedFlags('She drank bleach cleaner').isRedFlag, true);
   assert.equal(detectRedFlags('I gave honey to my 3 month old').isRedFlag, true);
   assert.equal(detectRedFlags('I gave honey to my toddler under 1').isRedFlag, true);
   assert.equal(detectRedFlags('Baby seems very lethargic today').isRedFlag, true);

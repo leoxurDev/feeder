@@ -239,6 +239,7 @@ function sanitizeProfile(raw: unknown): BabyProfile | null {
   if (!isPlainObject(raw)) return null;
   if (typeof raw.name !== 'string' || !raw.name.trim()) return null;
   if (!isValidYmdString(raw.dob)) return null;
+  if (raw.dob > safeDateKey(new Date())) return null;
   const cleaned = stripDangerousKeys(raw);
   const weight =
     typeof cleaned.birthWeightKg === 'number' &&

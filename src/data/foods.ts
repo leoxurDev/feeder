@@ -9,7 +9,7 @@ export const INDIAN_FOODS: FoodItem[] = [
   // ==================== 0–6 MONTHS (MOM'S RECOVERY & MILK SUPPORT) ====================
   {
     id: 'mom-methi-oats-dalia',
-    name: 'Methi & Oats Porridge (For Mom)',
+    name: 'Fenugreek & Oats Porridge (For Mom)',
     localNames: 'Vendhaya Kanji / Methi Dalia',
     regionTag: 'Pan-India',
     stageIds: ['0-6m'],
@@ -34,12 +34,12 @@ export const INDIAN_FOODS: FoodItem[] = [
       vitaminDMcg: 0.4,
       vitaminB12Mcg: 0.3,
       folateMcg: 48,
-      omega3Note: 'Add 1 tsp roasted flaxseed (alsi) powder for extra plant omega-3',
+      omega3Note: 'Add 1 tsp roasted flaxseed powder for extra plant omega-3',
     },
-    ingredients: ['4 tbsp rolled oats', '½ tsp soaked methi seeds', '1 tsp cow ghee', 'Milk or water', 'Pinch of cumin or jaggery'],
+    ingredients: ['4 tbsp rolled oats', '½ tsp soaked fenugreek seeds', '1 tsp clarified butter (ghee)', 'Milk or water', 'Pinch of cumin or jaggery'],
     prepSteps: [
-      'Soak methi seeds overnight to soften bitterness.',
-      'Dry-roast oats briefly, then simmer with water/milk and methi until soft.',
+      'Soak fenugreek seeds overnight to soften bitterness.',
+      'Dry-roast oats briefly, then simmer with water/milk and fenugreek until soft.',
       'Finish warm with a teaspoon of ghee and enjoy while nursing.',
     ],
     allergens: ['dairy', 'gluten'],
@@ -1075,7 +1075,7 @@ export const INDIAN_FOODS: FoodItem[] = [
     dietType: 'veg',
     mealSlots: ['lunch', 'dinner'],
     texture: 'family_meal',
-    servingSize: '1 mini roll + ½ small bowl palak paneer',
+    servingSize: '1 mini roll + ½ small bowl spinach cottage cheese',
     nutrition: {
       caloriesKcal: 248,
       proteinG: 11.2,
@@ -1093,7 +1093,7 @@ export const INDIAN_FOODS: FoodItem[] = [
       folateMcg: 86,
       omega3Note: 'Power duo for vegetarian bone calcium & Vitamin B12',
     },
-    ingredients: ['50 g soft paneer cubes', '⅓ cup mild palak puree', '1 small whole wheat phulka'],
+    ingredients: ['50 g soft cottage cheese cubes', '⅓ cup mild spinach puree', '1 small whole wheat flatbread'],
     prepSteps: [
       'Simmer blanched spinach puree gently with soft paneer and a pinch of cumin.',
       'Serve as a dip or rolled softly inside a warm phulka.',
@@ -1249,7 +1249,7 @@ export const INDIAN_FOODS: FoodItem[] = [
     },
     ingredients: ['¼ cup soaked ground yellow moong dal', '2 tbsp grated carrot & spinach', '1 tsp ghee', '3 tbsp fresh curd'],
     prepSteps: [
-      'Spread batter on a warm tawa into a soft mini pancake with grated veggies.',
+      'Spread batter on a warm flat pan into a soft mini pancake with grated veggies.',
       'Cook covered gently with ghee and slice into triangles with curd dip.',
     ],
     allergens: ['dairy'],

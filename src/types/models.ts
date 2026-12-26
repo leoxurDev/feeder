@@ -90,6 +90,10 @@ export interface ActiveBreastTimer {
   sessionStartedAt: number; // epoch ms when the entire session started
   leftAccumulatedSeconds: number;
   rightAccumulatedSeconds: number;
+  draftBurped?: boolean;
+  draftSpitUp?: SpitUpLevel;
+  draftMood?: BabyMood;
+  draftNote?: string;
 }
 
 export interface DiaperLog {

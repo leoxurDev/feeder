@@ -126,6 +126,7 @@ export function ProfileScreenBody() {
   const [showWidgetStudio, setShowWidgetStudio] = useState(false);
   const [showKeySteps, setShowKeySteps] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [statusTone, setStatusTone] = useState<'info' | 'warning'>('info');
   const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const testAbortRef = useRef<AbortController | null>(null);
 
@@ -152,10 +153,11 @@ export function ProfileScreenBody() {
     }, [])
   );
 
-  const showStatus = (msg: string) => {
+  const showStatus = (msg: string, tone: 'info' | 'warning' = 'info') => {
     if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
+    setStatusTone(tone);
     setStatusMsg(msg);
-    statusTimerRef.current = setTimeout(() => setStatusMsg(null), 3200);
+    statusTimerRef.current = setTimeout(() => setStatusMsg(null), tone === 'warning' ? 5000 : 3200);
   };
 
   const age = profile ? getBabyAgeBreakdown(profile.dob) : null;
@@ -197,19 +199,19 @@ export function ProfileScreenBody() {
   const handleSaveProfile = () => {
     const cleanDob = dob.trim();
     if (!name.trim() || !isValidYmd(cleanDob) || isFutureYmd(cleanDob)) {
-      showStatus('Please provide a valid name and non-future YYYY-MM-DD birth date.');
+      showStatus('Please provide a valid name and non-future YYYY-MM-DD birth date.', 'warning');
       return;
     }
     const parsedW = parseStrictNumber(birthWeight);
     if (parsedW === null || parsedW < 0.5 || parsedW > 10) {
-      showStatus('Enter a valid birth weight between 0.5 kg and 10.0 kg.');
+      showStatus('Enter a valid birth weight between 0.5 kg and 10.0 kg.', 'warning');
       return;
     }
     let validInterval: number | undefined;
     if (intervalMins.trim()) {
       const parsedInt = parseStrictNumber(intervalMins);
       if (parsedInt === null || !Number.isInteger(parsedInt) || parsedInt < 60 || parsedInt > 480) {
-        showStatus('Target gap must be a whole number between 60 and 480 minutes.');
+        showStatus('Target gap must be a whole number between 60 and 480 minutes.', 'warning');
         return;
       }
       validInterval = parsedInt;
@@ -230,7 +232,7 @@ export function ProfileScreenBody() {
 
   const handleSaveApiKey = async () => {
     if (!apiKeyInput.trim()) {
-      showStatus('Paste a Gemini API key from Google AI Studio first.');
+      showStatus('Paste a Gemini API key from Google AI Studio first.', 'warning');
       return;
     }
     const ok = await saveGeminiApiKey(apiKeyInput.trim());
@@ -243,7 +245,7 @@ export function ProfileScreenBody() {
           : 'Gemini API key saved securely on this device!'
       );
     } else {
-      showStatus('Could not store key.');
+      showStatus('Could not store key.', 'warning');
     }
   };
 
@@ -269,7 +271,7 @@ export function ProfileScreenBody() {
   const handleTestApiKey = async () => {
     const keyToTest = apiKeyInput.trim() || (await getGeminiApiKey());
     if (!keyToTest) {
-      showStatus('Paste or save a Gemini API key first.');
+      showStatus('Paste or save a Gemini API key first.', 'warning');
       return;
     }
     const modelToTest = normalizeGeminiModelId(customModel || settings.geminiModelId);
@@ -284,7 +286,7 @@ export function ProfileScreenBody() {
       }
     } catch (e) {
       if (!controller.signal.aborted) {
-        showStatus(e instanceof Error ? e.message : 'Connection test failed.');
+        showStatus(e instanceof Error ? e.message : 'Connection test failed.', 'warning');
       }
     } finally {
       if (testAbortRef.current === controller) {
@@ -374,7 +376,7 @@ export function ProfileScreenBody() {
       });
       showStatus('JSON backup ready to share/save!');
     } catch (e) {
-      showStatus(e instanceof Error ? e.message : 'Backup export failed.');
+      showStatus(e instanceof Error ? e.message : 'Backup export failed.', 'warning');
     }
   };
 
@@ -383,19 +385,38 @@ export function ProfileScreenBody() {
       await exportFeedsCsv(feedLogs);
       showStatus('CSV feeding log ready to share!');
     } catch (e) {
-      showStatus(e instanceof Error ? e.message : 'CSV export failed.');
+      showStatus(e instanceof Error ? e.message : 'CSV export failed.', 'warning');
     }
   };
 
   const handleImport = async () => {
-    try {
-      const backup = await pickAndReadBackupJson();
-      if (!backup) return;
-      importBackupData(backup);
-      showStatus(`Restored ${backup.feedLogs.length} feeds and ${backup.diaperLogs.length} diapers!`);
-    } catch (e) {
-      showStatus(e instanceof Error ? e.message : 'Could not import that backup file.');
+    const proceedImport = async () => {
+      try {
+        const backup = await pickAndReadBackupJson();
+        if (!backup) return;
+        importBackupData(backup);
+        showStatus(`Restored ${backup.feedLogs.length} feeds and ${backup.diaperLogs.length} diapers!`);
+      } catch (e) {
+        showStatus(e instanceof Error ? e.message : 'Could not import that backup file.', 'warning');
+      }
+    };
+    if (Platform.OS === 'web') {
+      if (
+        typeof window === 'undefined' ||
+        window.confirm('Replace ALL current baby logs and settings with a backup file? Any running nursing timer will stop.')
+      ) {
+        void proceedImport();
+      }
+      return;
     }
+    Alert.alert(
+      'Replace current data?',
+      'Importing a JSON backup replaces all saved logs, profile, vaccines, and stops any running nursing timer.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Choose Backup', onPress: () => void proceedImport() },
+      ]
+    );
   };
 
   const confirmReset = () => {
@@ -545,7 +566,18 @@ export function ProfileScreenBody() {
 
                   {!editing ? (
                     <View style={styles.badgeRow}>
-                      <Badge label={`Feed: ${profile?.primaryFeedMode ?? 'mixed'}`} tone="primary" />
+                      <Badge
+                        label={`Feed: ${
+                          profile?.primaryFeedMode === 'breast'
+                            ? 'Breast'
+                            : profile?.primaryFeedMode === 'expressed'
+                              ? 'Expressed'
+                              : profile?.primaryFeedMode === 'formula'
+                                ? 'Formula'
+                                : 'Mixed'
+                        }`}
+                        tone="primary"
+                      />
                       <Badge
                         label={`Diet: ${profile?.dietPreference === 'veg' ? t.dietVeg : profile?.dietPreference === 'eggetarian' ? t.dietEgg : t.dietCombined}`}
                         tone={profile?.dietPreference === 'veg' ? 'veg' : profile?.dietPreference === 'eggetarian' ? 'egg' : 'nonVeg'}
@@ -749,6 +781,11 @@ export function ProfileScreenBody() {
                           />
                         ))}
                       </View>
+                      {settings.language !== 'en' && settings.language !== 'ta' ? (
+                        <ThemedText type="caption" themeColor="textMuted">
+                          Core tabs, tour & AI replies use this language. Some detailed recipes remain in English for now.
+                        </ThemedText>
+                      ) : null}
                     </View>
                   ) : null}
                 </Card>
@@ -810,6 +847,11 @@ export function ProfileScreenBody() {
                           />
                         ))}
                       </View>
+                      {settings.language !== 'en' && settings.language !== 'ta' ? (
+                        <ThemedText type="caption" themeColor="textMuted">
+                          Core tabs, tour & AI replies use this language. Some detailed recipes remain in English for now.
+                        </ThemedText>
+                      ) : null}
                     </View>
                   ) : null}
                 </Card>
@@ -853,6 +895,8 @@ export function ProfileScreenBody() {
                         <View style={[styles.keyStepsBox, { backgroundColor: theme.infoSoft }]}>
                           <Pressable
                             accessibilityRole="link"
+                            hitSlop={8}
+                            style={{ paddingVertical: 8 }}
                             onPress={() => void Linking.openURL('https://aistudio.google.com/apikey')}>
                             <ThemedText type="caption" style={{ color: theme.infoText, textDecorationLine: 'underline', fontWeight: '700' }}>
                               1. Open aistudio.google.com/apikey ↗
@@ -956,13 +1000,13 @@ export function ProfileScreenBody() {
                   {openBackup ? (
                     <View style={{ gap: Spacing.two + 2 }}>
                       <ThemedText type="caption" themeColor="textSecondary">
-                        All baby logs live strictly inside this phone. Export a backup before uninstalling or switching devices.
+                        All logs stay inside this phone. JSON saves or restores everything; CSV exports milk feeds for spreadsheets.
                       </ThemedText>
                       <View style={styles.twoCol}>
-                        <Button title="Export JSON" icon="download" variant="secondary" size="sm" onPress={() => void handleExportJson()} style={{ flex: 1 }} />
+                        <Button title="Export JSON" icon="upload" variant="secondary" size="sm" onPress={() => void handleExportJson()} style={{ flex: 1 }} />
                         <Button title="Export CSV" icon="share" variant="secondary" size="sm" onPress={() => void handleExportCsv()} style={{ flex: 1 }} />
                       </View>
-                      <Button title="Import JSON Backup" icon="upload" variant="ghost" size="sm" onPress={() => void handleImport()} />
+                      <Button title="Import JSON Backup" icon="download" variant="secondary" size="sm" onPress={() => void handleImport()} />
                       <View style={styles.twoCol}>
                         {settings.isDemoDataLoaded ? (
                           <Button title="Clear Demo Data" variant="danger" size="sm" onPress={() => { clearDemoData(); showStatus('Demo logs cleared.'); }} style={{ flex: 1 }} />
@@ -979,7 +1023,7 @@ export function ProfileScreenBody() {
           </View>
         </ScrollView>
       </KeyboardScreen>
-      <ToastBanner message={statusMsg} tone="info" onDismiss={() => setStatusMsg(null)} />
+      <ToastBanner message={statusMsg} tone={statusTone} onDismiss={() => setStatusMsg(null)} />
     </SafeAreaView>
   );
 }
@@ -1040,6 +1084,7 @@ const styles = StyleSheet.create({
     height: 46,
     paddingHorizontal: Spacing.three,
     borderRadius: Radius.input,
+    borderCurve: 'continuous',
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',

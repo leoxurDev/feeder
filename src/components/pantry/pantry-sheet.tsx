@@ -39,7 +39,7 @@ const PANTRY_GRAINS = [
   'Yellow Moong Lentils',
   'Whole Wheat Flour',
 ];
-const PANTRY_DAIRY = ['Curd', 'Paneer', 'Ghee'];
+const PANTRY_DAIRY = ['Curd', 'Cottage Cheese (Paneer)', 'Ghee'];
 const PANTRY_EGG = ['Egg'];
 const PANTRY_NONVEG = ['Chicken', 'Mild White Fish'];
 

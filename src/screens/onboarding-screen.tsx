@@ -140,7 +140,10 @@ export function OnboardingScreen() {
 
                 <View style={styles.field}>
                   <ThemedText type="smallBold">{t.languageTitle}</ThemedText>
-                  <View style={styles.chipWrap}>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={{ gap: Spacing.two, paddingVertical: 2 }}>
                     {LANGUAGE_OPTIONS.map((lang) => (
                       <Chip
                         key={lang.code}
@@ -150,7 +153,7 @@ export function OnboardingScreen() {
                         tone={lang.code === 'ta' ? 'veg' : 'primary'}
                       />
                     ))}
-                  </View>
+                  </ScrollView>
                   {settings.language !== 'en' && settings.language !== 'ta' ? (
                     <ThemedText type="caption" themeColor="textMuted">
                       Core tabs, tour & AI replies use this language. Some detailed recipes remain in English for now.

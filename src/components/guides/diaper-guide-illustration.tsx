@@ -24,7 +24,7 @@ export function DiaperGuideIllustration() {
             <Path d="M4 22 C24 32, 48 32, 68 22" fill="none" stroke={theme.primary} strokeWidth="2" strokeDasharray="4 3" />
             <Rect x="-4" y="10" width="12" height="8" rx="4" fill={theme.primary} />
             <Rect x="64" y="10" width="12" height="8" rx="4" fill={theme.primary} />
-            <Circle cx="36" cy="40" r="4" fill={theme.vegSoft} />
+            <Circle cx="36" cy="40" r="4" fill={theme.veg} opacity={0.55} />
           </G>
 
           {/* Warm water bowl + soft cotton cloth */}

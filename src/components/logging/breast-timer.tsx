@@ -14,7 +14,7 @@ import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { requestNotificationPermission } from '@/services/notifications';
 import { useApp } from '@/store/app-context';
-import type { BabyMood, BreastSide, SpitUpLevel } from '@/types/models';
+import type { BabyMood, BreastSide, FeedLog, SpitUpLevel } from '@/types/models';
 import { formatTimerClock } from '@/utils/baby-age';
 
 export function BreastTimer({
@@ -22,7 +22,7 @@ export function BreastTimer({
   onSaved,
 }: {
   recommendedSide: BreastSide;
-  onSaved?: () => void;
+  onSaved?: (saved: FeedLog) => void;
 }) {
   const theme = useTheme();
   const {
@@ -30,17 +30,23 @@ export function BreastTimer({
     startOrResumeTimer,
     pauseTimer,
     switchTimerSide,
+    updateActiveTimerDraft,
     discardTimer,
     finishTimerAndSave,
   } = useApp();
 
   const [, setTick] = useState(0);
-  const [burped, setBurped] = useState(false);
-  const [spitUp, setSpitUp] = useState<SpitUpLevel>('none');
-  const [mood, setMood] = useState<BabyMood>('calm');
-  const [note, setNote] = useState('');
+  const burped = activeTimer?.draftBurped ?? false;
+  const spitUp: SpitUpLevel = activeTimer?.draftSpitUp ?? 'none';
+  const mood: BabyMood = activeTimer?.draftMood ?? 'calm';
+  const note = activeTimer?.draftNote ?? '';
   const [showComfort, setShowComfort] = useState(false);
   const [askedNotif, setAskedNotif] = useState(false);
+
+  const setBurped = (v: boolean) => updateActiveTimerDraft({ draftBurped: v });
+  const setSpitUp = (v: SpitUpLevel) => updateActiveTimerDraft({ draftSpitUp: v });
+  const setMood = (v: BabyMood) => updateActiveTimerDraft({ draftMood: v });
+  const setNote = (v: string) => updateActiveTimerDraft({ draftNote: v });
 
   useEffect(() => {
     if (!activeTimer?.isRunning) return;
@@ -98,7 +104,7 @@ export function BreastTimer({
     }
   };
 
-  const handleFinish = () => {
+  const commitFinish = () => {
     tapFeedback();
     const saved = finishTimerAndSave({
       burped,
@@ -110,13 +116,36 @@ export function BreastTimer({
       if (Platform.OS === 'ios') {
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
       }
-      setBurped(false);
-      setSpitUp('none');
-      setMood('calm');
-      setNote('');
       setShowComfort(false);
-      onSaved?.();
+      onSaved?.(saved);
     }
+  };
+
+  const handleFinish = () => {
+    if (totalSecs > 90 * 60) {
+      const mins = Math.round(totalSecs / 60);
+      if (Platform.OS === 'web') {
+        if (
+          typeof window === 'undefined' ||
+          window.confirm(
+            `This timer has run for ${mins} minutes. Save it as-is? (You can edit the duration in History afterward.)`
+          )
+        ) {
+          commitFinish();
+        }
+        return;
+      }
+      Alert.alert(
+        `Long session (${mins} min)`,
+        'Did you forget to pause? You can save now and shorten the duration in History, or keep editing.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Save & Adjust Later', onPress: commitFinish },
+        ]
+      );
+      return;
+    }
+    commitFinish();
   };
 
   const handleDiscard = () => {
@@ -239,6 +268,7 @@ export function BreastTimer({
           {/* Collapsible 1-Tap Comfort & Notes Summary Row */}
           <Pressable
             accessibilityRole="button"
+            accessibilityState={{ expanded: showComfort }}
             onPress={() => setShowComfort((v) => !v)}
             style={[styles.comfortSummaryRow, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             <ThemedText type="caption" style={{ flex: 1, fontWeight: '600' }} numberOfLines={1}>

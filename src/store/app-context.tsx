@@ -90,6 +90,9 @@ interface AppContextValue {
   startOrResumeTimer: (side: BreastSide) => void;
   pauseTimer: () => void;
   switchTimerSide: (nextSide: BreastSide) => void;
+  updateActiveTimerDraft: (
+    patch: Partial<Pick<ActiveBreastTimer, 'draftBurped' | 'draftSpitUp' | 'draftMood' | 'draftNote'>>
+  ) => void;
   discardTimer: () => void;
   finishTimerAndSave: (extra?: Partial<Pick<FeedLog, 'burped' | 'spitUp' | 'mood' | 'note'>>) => FeedLog | null;
   loadDemoData: () => void;
@@ -666,6 +669,22 @@ export function AppProvider({ children }: PropsWithChildren) {
     }
   }, []);
 
+  const updateActiveTimerDraft = useCallback(
+    (
+      patch: Partial<
+        Pick<ActiveBreastTimer, 'draftBurped' | 'draftSpitUp' | 'draftMood' | 'draftNote'>
+      >
+    ) => {
+      const prev = activeTimerRef.current;
+      if (!prev) return;
+      const next: ActiveBreastTimer = { ...prev, ...patch };
+      activeTimerRef.current = next;
+      setActiveTimer(next);
+      writeJson(STORAGE_KEYS.activeTimer, next);
+    },
+    []
+  );
+
   const discardTimer = useCallback(() => {
     activeTimerRef.current = null;
     setActiveTimer(null);
@@ -919,6 +938,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       startOrResumeTimer,
       pauseTimer,
       switchTimerSide,
+      updateActiveTimerDraft,
       discardTimer,
       finishTimerAndSave,
       loadDemoData,
@@ -972,6 +992,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       startOrResumeTimer,
       pauseTimer,
       switchTimerSide,
+      updateActiveTimerDraft,
       discardTimer,
       finishTimerAndSave,
       loadDemoData,

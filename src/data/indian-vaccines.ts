@@ -529,8 +529,8 @@ export function evaluateVaccineSchedule(
     let status: VaccineStatus;
     if (record) {
       status = 'given';
-    } else if (isHospitalBirthDose && babyAgeDays < 30) {
-      // Calm confirmation state for newborns before parents check hospital discharge notes
+    } else if (isHospitalBirthDose) {
+      // Calm confirmation state so forgotten hospital discharge checkboxes never cause 3 AM panic
       status = 'due_soon';
     } else if (todayYmd > overdueCutoffKey) {
       status = 'overdue';

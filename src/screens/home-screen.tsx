@@ -123,7 +123,6 @@ export function HomeScreenBody() {
   const isBirthConfirmOnly =
     !vaccineUrgent &&
     vaccineDueSoon &&
-    (age?.totalDays ?? 99) < 30 &&
     priorityVaccine?.item.stageLabel === 'At Birth';
 
   const vaccineTileValue = vaccineUrgent
@@ -307,15 +306,27 @@ export function HomeScreenBody() {
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel="Log one wet diaper"
-                      hitSlop={4}
                       onPress={() => {
                         tapFeedback();
                         const entry = addDiaperLog('wet');
                         flash('Wet diaper +1 logged!', () => deleteDiaperLog(entry.id));
                       }}
-                      style={[styles.inlineActionBtn, { backgroundColor: theme.surface }]}>
+                      style={[styles.inlineActionBtn, { backgroundColor: theme.surface, flex: 1 }]}>
                       <ThemedText type="caption" style={{ color: theme.infoText, fontWeight: '700' }}>
-                        +1 Wet
+                        +Wet
+                      </ThemedText>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Log one dirty diaper"
+                      onPress={() => {
+                        tapFeedback();
+                        const entry = addDiaperLog('dirty');
+                        flash('Dirty diaper +1 logged!', () => deleteDiaperLog(entry.id));
+                      }}
+                      style={[styles.inlineActionBtn, { backgroundColor: theme.surface, flex: 1 }]}>
+                      <ThemedText type="caption" style={{ color: theme.eggText, fontWeight: '700' }}>
+                        +Dirty
                       </ThemedText>
                     </Pressable>
                   </View>
@@ -395,8 +406,13 @@ export function HomeScreenBody() {
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel="Remove one glass of water"
-                      hitSlop={4}
-                      onPress={() => adjustMomWater(todayKey, -1)}
+                      onPress={() => {
+                        tapFeedback();
+                        adjustMomWater(todayKey, -1);
+                        flash(`Water ${Math.max(0, momWater - 1)}/8`, () =>
+                          adjustMomWater(todayKey, 1)
+                        );
+                      }}
                       style={[styles.minusBtn, { backgroundColor: theme.surface }]}>
                       <ThemedText type="caption" style={{ color: theme.vegText, fontWeight: '700' }}>
                         −
@@ -406,7 +422,6 @@ export function HomeScreenBody() {
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="Add one glass of water"
-                    hitSlop={4}
                     onPress={() => {
                       tapFeedback();
                       if (momWater >= 16) {
@@ -509,6 +524,7 @@ export function HomeScreenBody() {
                   </View>
                 </Pressable>
 
+                {(age?.months ?? 0) >= 4 || todayChecklist.ironDropsGiven ? (
                 <Pressable
                   accessibilityRole="checkbox"
                   accessibilityState={{ checked: todayChecklist.ironDropsGiven }}
@@ -536,6 +552,7 @@ export function HomeScreenBody() {
                     </ThemedText>
                   </View>
                 </Pressable>
+                ) : null}
               </View>
 
               {/* Solid Meals Row */}
@@ -779,16 +796,16 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   inlineActionBtn: {
-    paddingHorizontal: Spacing.three,
-    paddingVertical: 8,
+    paddingHorizontal: Spacing.two + 2,
+    paddingVertical: 10,
     borderRadius: Radius.full,
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 38,
+    minHeight: 44,
   },
   minusBtn: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
     borderRadius: Radius.full,
     alignItems: 'center',
     justifyContent: 'center',

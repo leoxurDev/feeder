@@ -34,7 +34,7 @@ const EN_TOUR: TourStrings = {
       tone: 'primary',
       title: 'Your Calm Home Summary',
       summary:
-        'See when the next feed is due right at the top. Track today’s milk totals, why Left & Right balance matters, and your own daily water and rest checklist.',
+        'See when the next feed is due right at the top. Track today’s milk totals, diaper counts, Vitamin D3 drops, and your daily water glasses.',
       highlight: 'Next feed status always sits front and center.',
     },
     {
@@ -70,7 +70,7 @@ const EN_TOUR: TourStrings = {
       tone: 'egg',
       title: 'Care Assistant & My Kitchen',
       summary:
-        'Tap “Pantry” to pick vegetables, grains, or proteins at home and get age-safe recipes. Connect your own optional free Gemini API key in Baby Settings.',
+        'Tap “Pick Kitchen Items” (or “Pantry” in chat) to choose vegetables, grains, or proteins at home and get age-safe recipes. Connect an optional free Gemini API key in Baby Settings.',
       highlight: 'Free Gemini key optional · Zero personal names sent.',
     },
     {

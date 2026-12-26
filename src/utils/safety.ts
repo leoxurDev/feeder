@@ -28,7 +28,7 @@ const RED_FLAG_PATTERNS: { pattern: RegExp; label: string }[] = [
     label: 'severe vomiting, diarrhea, swollen belly, or jaundice',
   },
   {
-    pattern: /\b(swallowed\s+(?:a\s+|an\s+|the\s+)?(?:button\s+)?(?:battery|coin|magnet|button|sharp|pill|tablet|medicine|chemical|bleach|detergent|cleaner)|(?:gave|fed)\s+honey\s+to.{0,30}(?:newborn|baby|infant|under\s*(?:1|one|12\s*m|a\s*year)|\d+\s*-?\s*(?:day|week|month)))\b/i,
+    pattern: /\b((?:swallowed|ate|drank|ingested)\s+(?:\w+\s+){0,2}(?:battery|coin|magnet|button|sharp|pill|tablet|medicine|syrup|drops|chemical|bleach|detergent|cleaner)|(?:gave|fed)\s+honey\s+to.{0,30}(?:newborn|baby|infant|under\s*(?:1|one|12\s*m|a\s*year)|\d+\s*-?\s*(?:day|week|month)))\b/i,
     label: 'urgent swallowing or infant botulism safety concern',
   },
 ];

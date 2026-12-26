@@ -738,8 +738,15 @@ export function WidgetStudioModal({
                     onPress={() => setSelectedPreviewId(pref.id)}
                     style={[
                       styles.compactRow,
-                      idx > 0 ? { borderTopWidth: 1, borderTopColor: theme.border } : null,
-                      isSelected ? { backgroundColor: `${theme.primarySoft}88`, marginHorizontal: -Spacing.three, paddingHorizontal: Spacing.three } : null,
+                      idx > 0 && !isSelected ? { borderTopWidth: 1, borderTopColor: theme.border } : null,
+                      isSelected
+                        ? {
+                            backgroundColor: theme.primarySoft,
+                            borderColor: theme.primary,
+                            borderWidth: 1,
+                            paddingHorizontal: Spacing.two,
+                          }
+                        : null,
                     ]}>
                     <View style={[styles.wIcon, { backgroundColor: theme.backgroundElement }]}>
                       <AppIcon name={meta.icon} size={16} color={isSelected ? theme.primaryText : theme.textSecondary} />
@@ -888,6 +895,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     minHeight: 38,
     borderRadius: Radius.md,
+    borderCurve: 'continuous',
   },
   rowBetween: {
     flexDirection: 'row',

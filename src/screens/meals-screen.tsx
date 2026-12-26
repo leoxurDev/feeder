@@ -682,6 +682,7 @@ export function MealsScreenBody() {
                                 Swap
                               </ThemedText>
                             </Pressable>
+                            {!food.isMomRecoveryFood ? (
                             <Pressable
                               accessibilityRole="button"
                               hitSlop={6}
@@ -718,6 +719,9 @@ export function MealsScreenBody() {
                                 {done ? 'Fed ✓' : 'Fed'}
                               </ThemedText>
                             </Pressable>
+                            ) : (
+                              <Badge label="For Mom" tone="egg" />
+                            )}
                           </View>
                         </View>
                         <Pressable
@@ -760,7 +764,9 @@ export function MealsScreenBody() {
                   </View>
                   {todayMealLogs.length === 0 ? (
                     <ThemedText type="small" themeColor="textSecondary">
-                      Tap + on any dish or Fed in Today Plan to record today’s solids.
+                      {selectedStageId === '0-6m'
+                        ? '0–6m is a milk-only stage for baby — meals shown here are nourishing ideas for mom.'
+                        : 'Tap + on any dish or Fed in Today Plan to record today’s solids.'}
                     </ThemedText>
                   ) : (
                     todayMealLogs.map((m) => {
@@ -1021,7 +1027,7 @@ function MiniTargetBar({
   const formattedLogged = logged.toFixed(unit === 'kcal' ? 0 : 1);
   return (
     <View style={styles.miniBarBox}>
-      <View style={styles.rowBetween}>
+      <View style={[styles.rowBetween, { flexWrap: 'wrap' }]}>
         <ThemedText type="caption" themeColor="textSecondary">
           {label}
         </ThemedText>
@@ -1281,6 +1287,7 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: Radius.sm,
+    borderCurve: 'continuous',
   },
   disclaimer: { textAlign: 'center', paddingTop: Spacing.two },
   sheetSafe: { flex: 1 },

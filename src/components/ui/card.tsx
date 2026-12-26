@@ -78,11 +78,11 @@ export function Card({
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: Radius.lg + 2,
+    borderRadius: Radius.card,
     borderCurve: 'continuous',
     gap: Spacing.two,
   },
   padded: {
-    padding: Spacing.four + 2,
+    padding: Spacing.four,
   },
 });

@@ -359,14 +359,17 @@ export function VaccineTrackerModal({
                 const { item, status, dueDateKey, daysUntilDue, record } = entry;
                 const isOpen = loggingId === item.id;
                 const detailsOpen = !!expandedIds[item.id];
-                const isNewbornHospitalDose = item.stageLabel === 'At Birth' && ageDays < 30 && !record;
+                const isNewbornHospitalDose = item.stageLabel === 'At Birth' && !record;
                 const statusBadge =
                   status === 'given'
                     ? { label: `Given · ${record?.givenDate}`, tone: 'veg' as const }
                     : status === 'overdue'
                       ? { label: `Overdue · ${dueDateKey}`, tone: 'danger' as const }
                       : isNewbornHospitalDose
-                        ? { label: 'Confirm hospital shot', tone: 'info' as const }
+                        ? {
+                            label: ageDays < 30 ? 'Confirm hospital shot' : 'Verify birth card',
+                            tone: 'info' as const,
+                          }
                         : status === 'due_soon'
                           ? {
                               label:

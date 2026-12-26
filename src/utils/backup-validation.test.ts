@@ -92,9 +92,11 @@ test('validateBackupJsonWithDefaults rejects oversize files, strips __proto__, a
   const badWidgetArray = JSON.stringify({
     feedLogs: [],
     diaperLogs: [],
+    profile: { name: 'Future', dob: '2099-01-01', birthWeightKg: 3.0 },
     settings: { widgetPrefs: [null, { id: 'bad_id', enabled: true, size: 'small' }, { id: 'diapers', enabled: true, size: 'small' }] },
   });
   const sanitizedWidgets = validateBackupJsonWithDefaults(badWidgetArray, TEST_DEFAULTS, 1);
+  assert.equal(sanitizedWidgets.profile, null);
   assert.deepEqual(sanitizedWidgets.settings.widgetPrefs, [
     { id: 'diapers', enabled: true, size: 'small' },
   ]);

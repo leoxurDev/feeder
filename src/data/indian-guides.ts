@@ -80,7 +80,7 @@ export const INDIAN_FEEDING_GUIDES: FeedingGuideTopic[] = [
       {
         heading: 'For 6+ Month Babies Travelling',
         bullets: [
-          'Stick to freshly peeled fruits (banana, steamed apple in a steel dabba) or home-made roasted ragi/poha mix mixed with hot boiled water.',
+          'Stick to freshly peeled fruits (banana, steamed apple in a steel box) or home-made roasted finger millet / flattened rice mix with hot boiled water.',
           'Avoid outside street food, unboiled tap water, or reheated hotel milk for infants.',
         ],
       },
